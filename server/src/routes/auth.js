@@ -130,4 +130,24 @@ router.get('/me', async (req, res) => {
   }
 });
 
+// 닉네임 설정
+router.put('/nickname',  async (req, res) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: '로그인 필요' });
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const { nickname } = req.body;
+    if (!nickname || nickname.trim().length < 1 || nickname.trim().length > 20) {
+      return res.status(400).json({ error: '닉네임은 1~20자로 입력해주세요.' });
+    }
+    const { rows } = await query(
+      'UPDATE users SET nickname=$1 WHERE id=$2 RETURNING id, phone, nickname, is_verified, is_admin',
+      [nickname.trim(), payload.userId]
+    );
+    res.json(rows[0]);
+  } catch {
+    res.status(401).json({ error: '유효하지 않은 토큰' });
+  }
+});
+
 module.exports = router;

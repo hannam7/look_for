@@ -11,6 +11,7 @@ import PointModal from './components/PointModal'
 import TrustModal from './components/TrustModal'
 import Toast from './components/Toast'
 import { getUser, getToken } from './lib/api'
+import NicknameModal from './components/NicknameModal'
 
 export default function App() {
   const [user, setUser] = useState(getUser())
@@ -45,7 +46,12 @@ export default function App() {
     setUser(u)
     setToken(t)
     setModal(null)
-    showToast('🔐 로그인 완료!')
+    // 닉네임 없으면 닉네임 설정 모달
+    if (!u.nickname) {
+      setModal('nickname')
+    } else {
+      showToast('🔐 로그인 완료!')
+    }
   }
 
   const handleLogout = () => {
@@ -187,6 +193,15 @@ export default function App() {
         <TrustModal
           onClose={() => setModal(null)}
           userTemp={userTemp}
+        />
+      )}
+      {modal === 'nickname' && (
+        <NicknameModal
+          onSave={(updatedUser) => {
+            setUser(updatedUser)
+            setModal(null)
+            showToast('✅ 닉네임이 설정되었습니다!')
+          }}
         />
       )}
 

@@ -111,4 +111,37 @@ router.post('/rooms/:roomId/resolve', async (req, res) => {
   res.json({ message: '해결 완료' });
 });
 
+// 메시지 전송
+router.post('/rooms/:roomId/messages', async (req, res) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: '로그인 필요' });
+  const jwt = require('jsonwebtoken');
+  const payload = jwt.verify(token, process.env.JWT_SECRET);
+
+  const { rows: room } = await query(
+    'SELECT * FROM chat_rooms WHERE id=$1 AND (finder_id=$2 OR loser_id=$2)',
+    [req.params.roomId, payload.userId]
+  );
+  if (!room.length) return res.status(403).json({ error: '권한 없음' });
+
+  // 스팸 필터
+  const { content } = req.body;
+  if (!content || content.trim().length === 0)
+    return res.status(400).json({ error: '내용을 입력하세요.' });
+  if (content.length > 200)
+    return res.status(400).json({ error: '200자 이내로 입력하세요.' });
+
+  const spamWords = ['http://', 'https://', 'www.', '010-', '광고', '홍보'];
+  if (spamWords.some(w => content.includes(w)))
+    return res.status(400).json({ error: '허용되지 않는 내용입니다.' });
+
+  const { rows } = await query(
+    `INSERT INTO messages (room_id, sender_id, content, type)
+     VALUES ($1, $2, $3, 'text')
+     RETURNING *`,
+    [req.params.roomId, payload.userId, content.trim()]
+  );
+  res.status(201).json(rows[0]);
+});
+
 module.exports = router;
