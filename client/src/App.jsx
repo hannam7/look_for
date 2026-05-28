@@ -12,6 +12,7 @@ import TrustModal from './components/TrustModal'
 import Toast from './components/Toast'
 import { getUser, getToken } from './lib/api'
 import NicknameModal from './components/NicknameModal'
+import MyPage from './components/MyPage'
 
 export default function App() {
   const [user, setUser] = useState(getUser())
@@ -83,6 +84,7 @@ export default function App() {
         onPoints={() => setModal('points')}
         onTrust={() => setModal('trust')}
         onLogout={handleLogout}
+        onMyPage={() => user ? setModal('mypage') : setModal('auth')}
       />
 
       <Hero
@@ -202,6 +204,14 @@ export default function App() {
             setModal(null)
             showToast('✅ 닉네임이 설정되었습니다!')
           }}
+        />
+      )}
+      {modal === 'mypage' && (
+        <MyPage
+          user={user}
+          onClose={() => setModal(null)}
+          showToast={showToast}
+          onDetail={openDetail}
         />
       )}
 

@@ -1,6 +1,6 @@
 export default function Navbar({
   user, userPoints, userTemp,
-  onAuth, onRegister, onChat, onPoints, onTrust, onLogout
+  onAuth, onRegister, onChat, onPoints, onTrust, onLogout, onMyPage
 }) {
   const tempColor = userTemp >= 39.5 ? '#ff6b35' : userTemp >= 37.5 ? '#f5c842' : '#6cbcfc'
   const tempEmoji = userTemp >= 39.5 ? '🔥' : userTemp >= 37.5 ? '🌡' : '❄️'
@@ -25,7 +25,10 @@ export default function Navbar({
       <div style={{ display: 'flex', gap: 4, background: 'var(--surface)', padding: 4, borderRadius: 10, border: '1px solid var(--border)' }}>
         {['🔍 찾기', '📦 등록', '👤 내 게시물'].map((label, i) => (
           <button key={label}
-            onClick={() => i === 1 ? onRegister() : null}
+            onClick={() => {
+                if (i === 1) onRegister()
+                else if (i === 2) onMyPage()
+              }}
             style={{
               padding: '7px 16px', borderRadius: 7, border: 'none',
               background: i === 0 ? 'var(--accent)' : 'transparent',
