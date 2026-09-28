@@ -1,38 +1,35 @@
 const express = require('express');
 const { query } = require('../db');
-const jwt = require('jsonwebtoken');
+const { requireAuth } = require('../middleware/auth');
+const { createNotification } = require('../services/notify');
 const router = express.Router();
 
-const getUser = (req) => {
-  const token = req.headers.authorization?.split(' ')[1];
-  if (!token) return null;
-  try { return jwt.verify(token, process.env.JWT_SECRET); } catch { return null; }
-};
+router.use(requireAuth);
 
+// 알림 목록 (최근 50개 + 안 읽은 개수)
 router.get('/', async (req, res) => {
-  const user = getUser(req);
-  if (!user) return res.status(401).json({ error: '로그인 필요' });
-  const { rows } = await query(
-    'SELECT * FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50',
-    [user.userId]
-  );
-  res.json(rows);
+  const [{ rows }, { rows: cnt }] = await Promise.all([
+    query('SELECT * FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50', [req.userId]),
+    query('SELECT COUNT(*)::int AS count FROM notifications WHERE user_id=$1 AND read=false', [req.userId]),
+  ]);
+  res.json({ notifications: rows, unread: cnt[0].count });
 });
 
+// 모두 읽음
 router.put('/read-all', async (req, res) => {
-  const user = getUser(req);
-  if (!user) return res.status(401).json({ error: '로그인 필요' });
-  await query('UPDATE notifications SET read=true WHERE user_id=$1', [user.userId]);
+  await query('UPDATE notifications SET read=true WHERE user_id=$1 AND read=false', [req.userId]);
   res.json({ message: '모두 읽음 처리' });
 });
 
-const createNotification = async (userId, type, title, body) => {
-  try {
-    await query(
-      'INSERT INTO notifications (user_id, type, title, body) VALUES ($1,$2,$3,$4)',
-      [userId, type, title, body]
-    );
-  } catch {}
-};
+// 하나 읽음
+router.put('/:id/read', async (req, res) => {
+  const { rowCount } = await query(
+    'UPDATE notifications SET read=true WHERE id=$1 AND user_id=$2',
+    [req.params.id, req.userId]
+  );
+  if (!rowCount) return res.status(404).json({ error: '알림 없음' });
+  res.json({ message: '읽음 처리' });
+});
 
+// 기존 import 호환 유지
 module.exports = { router, createNotification };

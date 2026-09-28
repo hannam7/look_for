@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback } from 'react'
-import { fetchItems } from '../lib/api'
+import { useEffect, useState, useRef } from 'react'
+import { fetchItems, addBookmark, removeBookmark } from '../lib/api'
 
 const EMOJI_MAP = {
   '지갑·카드':    { emoji: '👝', bg: 'rgba(252,108,154,0.15)' },
@@ -16,7 +16,7 @@ function getTrustStyle(temp) {
   return { cls: 'cool', emoji: '❄️', color: '#6cbcfc', border: 'rgba(108,188,252,0.35)', bg: 'rgba(108,188,252,0.2)' }
 }
 
-function ItemCard({ item, onDetail, onChat }) {
+function ItemCard({ item, onDetail, onChat, onBookmark }) {
   const trust = getTrustStyle(item.trust_temp || 36.5)
   const isNew = Date.now() - new Date(item.created_at) < 1000 * 60 * 60 * 3
 
@@ -48,6 +48,15 @@ function ItemCard({ item, onDetail, onChat }) {
         }}>NEW</div>
       )}
 
+      {/* 북마크 */}
+      <button onClick={e => { e.stopPropagation(); onBookmark(item) }} title={item.is_bookmarked ? '저장 취소' : '저장'} style={{
+        position: 'absolute', top: 100, right: 8, zIndex: 2,
+        width: 26, height: 26, borderRadius: 8, cursor: 'pointer', fontSize: 13,
+        border: `1px solid ${item.is_bookmarked ? 'var(--gold)' : 'var(--border)'}`,
+        background: item.is_bookmarked ? 'rgba(245,200,66,0.2)' : 'rgba(10,10,15,0.7)',
+        color: item.is_bookmarked ? 'var(--gold)' : 'var(--muted)',
+      }}>{item.is_bookmarked ? '★' : '☆'}</button>
+
       {/* 이미지 */}
       <div style={{
         width: '100%', height: 130,
@@ -63,7 +72,10 @@ function ItemCard({ item, onDetail, onChat }) {
 
       <div style={{ padding: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-          <span style={{ fontSize: 11, color: 'var(--muted)' }}>📍 {item.location_name}</span>
+          <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+            📍 {item.location_name}
+            {item.distance_km != null && <span style={{ color: 'var(--accent3)', marginLeft: 4 }}>· {item.distance_km}km</span>}
+          </span>
           <span style={{ fontSize: 10, color: 'var(--muted)', fontFamily: 'Space Mono, monospace' }}>
             {new Date(item.found_date).toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' })}
           </span>
@@ -108,35 +120,89 @@ function ItemCard({ item, onDetail, onChat }) {
   )
 }
 
-export default function ItemGrid({ filters, user, items, setItems, onDetail, onChat, onRegister, showToast }) {
+export default function ItemGrid({ filters, setFilters, reloadKey, user, items, setItems, onDetail, onChat, onRegister, onNeedAuth, showToast }) {
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
+  const [query, setQuery] = useState(filters.q)
+  const debounceRef = useRef()
 
-  const load = useCallback(async (reset = true) => {
+  // 검색어 입력 디바운스 (300ms)
+  useEffect(() => {
+    clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => setQuery(filters.q), 300)
+    return () => clearTimeout(debounceRef.current)
+  }, [filters.q])
+
+  const load = async (reset = true) => {
     setLoading(true)
     try {
-      const params = { page: reset ? 1 : page + 1, limit: 16 }
-      if (filters.q) params.q = filters.q
-      if (filters.category) params.category = filters.category
-      if (filters.hashtag) params.hashtag = filters.hashtag
+      const nextPage = reset ? 1 : page + 1
+      const params = { page: nextPage, limit: 16, q: query, category: filters.category, hashtag: filters.hashtag }
+      if (filters.sort === 'near') {
+        params.sort = 'near'
+        try {
+          const pos = JSON.parse(sessionStorage.getItem('pos') || 'null')
+          if (pos) { params.lat = pos.lat; params.lng = pos.lng }
+        } catch { /* 저장된 위치 없음 */ }
+      }
       const data = await fetchItems(params)
       setItems(prev => reset ? data.items : [...prev, ...data.items])
       setTotal(data.total)
-      if (!reset) setPage(p => p + 1)
+      setPage(nextPage)
     } catch (e) {
       showToast(e.message, 'warn')
     } finally {
       setLoading(false)
     }
-  }, [filters, page])
+  }
 
-  useEffect(() => { load(true) }, [filters])
+  useEffect(() => { load(true) }, [query, filters.category, filters.hashtag, filters.sort, reloadKey, user?.id])
+
+  const toggleBookmark = async (item) => {
+    if (!user) return onNeedAuth()
+    try {
+      if (item.is_bookmarked) await removeBookmark(item.id)
+      else await addBookmark(item.id)
+      setItems(prev => prev.map(i => i.id === item.id ? { ...i, is_bookmarked: !item.is_bookmarked } : i))
+      showToast(item.is_bookmarked ? '저장을 취소했어요.' : '🔖 게시물을 저장했어요.')
+    } catch (e) {
+      showToast(e.message, 'warn')
+    }
+  }
+
+  const activeFilters = [
+    filters.category && ['category', filters.category],
+    filters.hashtag && ['hashtag', filters.hashtag],
+    filters.q && ['q', `"${filters.q}"`],
+  ].filter(Boolean)
 
   return (
     <main style={{ padding: '20px 24px', flex: 1 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-        <div style={{ fontSize: 13, color: 'var(--muted)' }}>총 {total}건</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 13, color: 'var(--muted)' }}>총 {total}건</span>
+          {activeFilters.map(([key, label]) => (
+            <span key={key} onClick={() => setFilters(f => ({ ...f, [key]: '' }))} style={{
+              fontSize: 11, padding: '3px 8px', borderRadius: 6, cursor: 'pointer',
+              background: 'rgba(124,108,252,0.12)', color: 'var(--accent)', border: '1px solid rgba(124,108,252,0.3)',
+            }}>{label} ✕</span>
+          ))}
+        </div>
+        <div style={{ display: 'flex', gap: 4, background: 'var(--surface)', padding: 3, borderRadius: 8, border: '1px solid var(--border)' }}>
+          {[['latest', '최신순'], ['near', '내 주변순']].map(([key, label]) => (
+            <button key={key} onClick={() => {
+              if (key === 'near' && !user && !sessionStorage.getItem('pos'))
+                return showToast('상단의 "📍 위치 인증 후 검색"을 먼저 눌러주세요.', 'warn')
+              setFilters(f => ({ ...f, sort: key }))
+            }} style={{
+              padding: '5px 12px', borderRadius: 6, border: 'none', fontSize: 12, cursor: 'pointer',
+              fontFamily: 'Noto Sans KR, sans-serif',
+              background: filters.sort === key ? 'var(--accent)' : 'transparent',
+              color: filters.sort === key ? '#fff' : 'var(--muted)',
+            }}>{label}</button>
+          ))}
+        </div>
       </div>
 
       {loading && items.length === 0 ? (
@@ -147,9 +213,14 @@ export default function ItemGrid({ filters, user, items, setItems, onDetail, onC
         </div>
       ) : (
         <>
+          {!loading && items.length === 0 && (
+            <div style={{ padding: '14px 16px', marginBottom: 12, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', fontSize: 13, color: 'var(--muted)' }}>
+              조건에 맞는 습득물이 없어요. 잃어버린 물건이라면 <b style={{ color: 'var(--accent2)' }}>🙋 분실 신고</b>를 등록해두면 비슷한 물건이 올라올 때 알려드려요.
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
             {items.map(item => (
-              <ItemCard key={item.id} item={item} onDetail={onDetail} onChat={onChat} />
+              <ItemCard key={item.id} item={item} onDetail={onDetail} onChat={onChat} onBookmark={toggleBookmark} />
             ))}
 
             {/* 등록 유도 카드 */}
@@ -166,7 +237,7 @@ export default function ItemGrid({ filters, user, items, setItems, onDetail, onC
               <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(124,108,252,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>📦</div>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5 }}>
                 분실물을 발견하셨나요?<br />
-                등록하면 최대 <span style={{ color: 'var(--gold)', fontWeight: 800 }}>500P</span> 적립!
+                등록하면 <span style={{ color: 'var(--gold)', fontWeight: 800 }}>100P</span> 즉시 적립!
               </div>
               <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>+ 새 습득물 등록 →</div>
             </div>

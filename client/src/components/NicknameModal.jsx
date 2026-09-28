@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { updateNickname } from '../lib/api'
 
 export default function NicknameModal({ onSave }) {
   const [nickname, setNickname] = useState('')
@@ -17,20 +18,7 @@ export default function NicknameModal({ onSave }) {
     setLoading(true)
     setError('')
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://localhost:4000'}/api/auth/nickname`,
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ nickname: nickname.trim() }),
-        }
-      )
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error)
+      const data = await updateNickname(nickname.trim())
       localStorage.setItem('user', JSON.stringify(data))
       onSave(data)
     } catch (e) {

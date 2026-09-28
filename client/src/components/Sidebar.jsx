@@ -1,4 +1,16 @@
-export default function Sidebar({ filters, setFilters }) {
+import { useEffect, useState } from 'react'
+import { fetchHashtags } from '../lib/api'
+
+export default function Sidebar({ filters, setFilters, reloadKey }) {
+  const [hotTags, setHotTags] = useState([])
+
+  // 실제 등록된 게시물 기준 인기 해시태그
+  useEffect(() => {
+    fetchHashtags()
+      .then(rows => setHotTags(rows.slice(0, 12).map(r => r.tag)))
+      .catch(() => {})
+  }, [reloadKey])
+
 const categories = [
   { label: '전체 보기',     value: '',         color: '#7c6cfc', emoji: '🔍' },
   { label: '지갑 · 카드',  value: '지갑·카드', color: '#fc6c9a', emoji: '👝' },
@@ -9,7 +21,6 @@ const categories = [
   { label: '기타',          value: '기타',      color: '#7a7a96', emoji: '📦' },
 ]
 
-  const hotTags = ['#에어팟', '#지갑', '#아이폰', '#강남역', '#검은색', '#카드', '#가방', '#열쇠']
 
   return (
     <aside style={{
@@ -62,6 +73,7 @@ const categories = [
       <div>
         <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 10 }}>🔥 인기 해시태그</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+          {hotTags.length === 0 && <span style={{ fontSize: 12, color: 'var(--muted)' }}>아직 해시태그가 없어요</span>}
           {hotTags.map(tag => (
             <span key={tag}
               onClick={() => setFilters(f => ({ ...f, hashtag: f.hashtag === tag ? '' : tag }))}

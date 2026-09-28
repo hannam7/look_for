@@ -26,8 +26,8 @@ export default function TrustModal({ onClose, userTemp }) {
             <div style={{ fontWeight: 700, marginBottom: 8 }}>온도 계산 방식</div>
             <div style={{ color: 'var(--muted)', lineHeight: 1.8 }}>
               시작 온도는 <strong style={{ color: 'var(--text)' }}>36.5°</strong> 입니다.<br />
-              반환 완료 <span style={{ color: 'var(--accent3)' }}>+0.5°</span> · 5점 후기 <span style={{ color: 'var(--accent3)' }}>+0.3°</span><br />
-              신고 1회 <span style={{ color: 'var(--accent2)' }}>-0.5°</span> · 허위 등록 <span style={{ color: 'var(--accent2)' }}>-2.0°</span>
+              습득물 등록 <span style={{ color: 'var(--accent3)' }}>+0.1°</span> · 반환 완료 <span style={{ color: 'var(--accent3)' }}>+0.5°</span><br />
+              신고 3회 누적(게시물 숨김) <span style={{ color: 'var(--accent2)' }}>-0.5°</span> · 범위 30.0° ~ 42.0°
             </div>
           </div>
         </div>

@@ -1,115 +1,159 @@
 import { useState, useEffect, useRef } from 'react'
+import { fetchRooms, createRoom, fetchMessages, sendMessage as apiSend, resolveRoom } from '../lib/api'
+import { getSocket } from '../lib/socket'
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:4000'
+// 스팸 사전 차단 (서버에서도 동일하게 검증)
+const SPAM_PATTERNS = [/https?:\/\//i, /www\./i, /01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}/, /광고/, /홍보/]
 
-export default function ChatPanel({ open, onClose, user, initialItem, showToast, addPoints, addTemp }) {
+export default function ChatPanel({ open, onClose, user, initialItem, showToast, onResolved, onRead }) {
   const [rooms, setRooms] = useState([])
   const [activeRoom, setActiveRoom] = useState(null)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [partnerTyping, setPartnerTyping] = useState(false)
   const messagesEndRef = useRef()
-  const pollRef = useRef()
   const activeRoomRef = useRef(null)
+  const typingTimer = useRef()
+  const lastTypingSent = useRef(0)
 
-  const getToken = () => localStorage.getItem('token')
+  const scrollBottom = () => setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
 
   const loadRooms = async () => {
-    if (!user) return
+    if (!user) return []
     try {
-      const res = await fetch(`${API}/api/chat/rooms`, {
-        headers: { Authorization: `Bearer ${getToken()}` }
-      })
-      const data = await res.json()
-      if (Array.isArray(data)) setRooms(data)
-    } catch {}
+      const data = await fetchRooms()
+      setRooms(data)
+      return data
+    } catch { return [] }
   }
 
   const loadMessages = async (room) => {
-    if (!room) return
     try {
-      const res = await fetch(`${API}/api/chat/rooms/${room.id}/messages`, {
-        headers: { Authorization: `Bearer ${getToken()}` }
-      })
-      const data = await res.json()
-      if (Array.isArray(data)) {
-        setMessages(data)
-        setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
-      }
-    } catch {}
+      const data = await fetchMessages(room.id)
+      setMessages(data)
+      scrollBottom()
+      onRead?.()
+    } catch (e) {
+      showToast(e.message, 'warn')
+    }
+  }
+
+  const leaveRoom = () => {
+    const socket = getSocket()
+    if (socket && activeRoomRef.current) socket.emit('leave_room', activeRoomRef.current.id)
+    activeRoomRef.current = null
+    setActiveRoom(null)
+    setPartnerTyping(false)
   }
 
   const openRoom = async (room) => {
+    leaveRoom()
     setActiveRoom(room)
     activeRoomRef.current = room
     setMessages([])
+    getSocket()?.emit('join_room', room.id)
     await loadMessages(room)
-
-    clearInterval(pollRef.current)
-    pollRef.current = setInterval(() => {
-      if (activeRoomRef.current) loadMessages(activeRoomRef.current)
-    }, 3000)
   }
 
+  // 실시간 이벤트 구독
   useEffect(() => {
-    if (open && initialItem && user) {
-      (async () => {
-        try {
-          setLoading(true)
-          const res = await fetch(`${API}/api/chat/rooms`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${getToken()}`,
-            },
-            body: JSON.stringify({ item_id: initialItem.id }),
-          })
-          const data = await res.json()
-          await loadRooms()
-          const rooms2Res = await fetch(`${API}/api/chat/rooms`, {
-            headers: { Authorization: `Bearer ${getToken()}` }
-          })
-          const rooms2 = await rooms2Res.json()
-          if (Array.isArray(rooms2)) {
-            setRooms(rooms2)
-            const room = rooms2.find(r => r.id === data.room_id)
-            if (room) await openRoom(room)
-          }
-        } catch (e) {
-          showToast('채팅방 생성 실패', 'warn')
-        } finally {
-          setLoading(false)
-        }
-      })()
+    const socket = getSocket()
+    if (!socket || !open) return
+
+    const onMessage = (msg) => {
+      if (activeRoomRef.current?.id !== msg.room_id) return
+      setMessages(prev => {
+        if (prev.some(m => m.id === msg.id)) return prev
+        // 내가 보낸 임시 메시지를 실제 메시지로 교체
+        const withoutTemp = msg.sender_id === user?.id
+          ? prev.filter(m => !(String(m.id).startsWith('temp-') && m.content === msg.content))
+          : prev
+        return [...withoutTemp, msg]
+      })
+      setPartnerTyping(false)
+      scrollBottom()
+      // 보고 있는 방의 메시지는 바로 읽음 처리
+      if (msg.sender_id !== user?.id) fetchMessages(msg.room_id).then(() => onRead?.()).catch(() => {})
     }
+    const onChatUpdate = () => loadRooms()
+    const onTyping = ({ room_id }) => {
+      if (activeRoomRef.current?.id !== room_id) return
+      setPartnerTyping(true)
+      clearTimeout(typingTimer.current)
+      typingTimer.current = setTimeout(() => setPartnerTyping(false), 2500)
+    }
+    const onResolvedEvt = ({ room_id }) => {
+      if (activeRoomRef.current?.id === room_id) {
+        setActiveRoom(r => r && { ...r, status: 'resolved', item_status: 'resolved' })
+        loadMessages({ id: room_id })
+      }
+      loadRooms()
+    }
+    const onReconnect = () => {
+      if (activeRoomRef.current) {
+        socket.emit('join_room', activeRoomRef.current.id)
+        loadMessages(activeRoomRef.current)
+      }
+    }
+
+    socket.on('new_message', onMessage)
+    socket.on('chat_update', onChatUpdate)
+    socket.on('typing', onTyping)
+    socket.on('room_resolved', onResolvedEvt)
+    socket.on('connect', onReconnect)
+    return () => {
+      socket.off('new_message', onMessage)
+      socket.off('chat_update', onChatUpdate)
+      socket.off('typing', onTyping)
+      socket.off('room_resolved', onResolvedEvt)
+      socket.off('connect', onReconnect)
+    }
+  }, [open, user?.id])
+
+  // 게시물에서 '채팅' 클릭 시 방 생성/입장
+  useEffect(() => {
+    if (!(open && initialItem && user)) return
+    (async () => {
+      try {
+        setLoading(true)
+        const data = await createRoom(initialItem.id)
+        const list = await loadRooms()
+        const room = list.find(r => r.id === data.room_id)
+        if (room) await openRoom(room)
+      } catch (e) {
+        showToast(e.message || '채팅방 생성 실패', 'warn')
+      } finally {
+        setLoading(false)
+      }
+    })()
   }, [initialItem, open])
 
   useEffect(() => {
     if (open && user) loadRooms()
-    return () => clearInterval(pollRef.current)
+    if (!open) leaveRoom()
   }, [open, user])
 
-  useEffect(() => {
-    if (!open) {
-      clearInterval(pollRef.current)
-      activeRoomRef.current = null
+  const handleInput = (e) => {
+    setInput(e.target.value)
+    const now = Date.now()
+    if (activeRoom && now - lastTypingSent.current > 1500) {
+      getSocket()?.emit('typing', activeRoom.id)
+      lastTypingSent.current = now
     }
-  }, [open])
+  }
 
   const sendMessage = async () => {
-    if (!input.trim() || !activeRoom) return
-
-    const spamWords = ['http', 'www', '010-', '광고', '홍보']
-    if (spamWords.some(w => input.includes(w))) {
+    const content = input.trim()
+    if (!content || !activeRoom) return
+    if (SPAM_PATTERNS.some(re => re.test(content))) {
       showToast('개인 연락처나 외부 링크는 공유할 수 없습니다.', 'warn')
       return
     }
-    if (input.length > 200) {
+    if (content.length > 200) {
       showToast('200자 이내로 입력해주세요.', 'warn')
       return
     }
-
-    const content = input.trim()
     setInput('')
 
     // 낙관적 업데이트 (먼저 화면에 표시)
@@ -123,52 +167,43 @@ export default function ChatPanel({ open, onClose, user, initialItem, showToast,
       sender_nickname: user.nickname,
     }
     setMessages(prev => [...prev, tempMsg])
-    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
+    scrollBottom()
 
     try {
-      const res = await fetch(`${API}/api/chat/rooms/${activeRoom.id}/messages`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${getToken()}`,
-        },
-        body: JSON.stringify({ content }),
+      const saved = await apiSend(activeRoom.id, content)
+      // 소켓 이벤트가 먼저 왔을 수도 있으므로 중복 없이 교체
+      setMessages(prev => {
+        const rest = prev.filter(m => m.id !== tempMsg.id)
+        return rest.some(m => m.id === saved.id) ? rest : [...rest, saved]
       })
-      if (!res.ok) throw new Error('전송 실패')
-
-      // 서버에서 실제 메시지 목록 다시 로드
-      await loadMessages(activeRoom)
     } catch (e) {
-      showToast('메시지 전송 실패', 'warn')
+      showToast(e.message || '메시지 전송 실패', 'warn')
       setInput(content)
-      // 임시 메시지 제거
       setMessages(prev => prev.filter(m => m.id !== tempMsg.id))
     }
   }
 
   const handleKeyDown = (e) => {
+    if (e.nativeEvent.isComposing) return // 한글 조합 중 Enter 무시
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
   }
 
   const handleResolve = async () => {
-    if (!confirm('케이스를 해결 완료로 처리할까요?')) return
+    if (!confirm('물건을 돌려받으셨나요? 수령 확인 시 습득자에게 200P가 지급됩니다.')) return
     try {
-      const res = await fetch(`${API}/api/chat/rooms/${activeRoom.id}/resolve`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${getToken()}` }
-      })
-      if (!res.ok) throw new Error('처리 실패')
-      addPoints(200, '분실물 반환 완료')
-      addTemp(0.5)
-      showToast('🎉 케이스 해결! +200P, +0.5° 적립!', 'gold')
-      setActiveRoom(null)
-      activeRoomRef.current = null
-      clearInterval(pollRef.current)
+      await resolveRoom(activeRoom.id)
+      showToast('🎉 케이스 해결! 습득자에게 감사 포인트가 지급되었어요.', 'gold')
+      setActiveRoom(r => ({ ...r, status: 'resolved', item_status: 'resolved' }))
+      loadMessages(activeRoom)
       loadRooms()
+      onResolved?.()
     } catch (e) {
       showToast(e.message, 'warn')
     }
   }
+
+  const roomOpen = activeRoom?.status === 'open'
+  const isLoser = activeRoom?.my_role === 'loser'
 
   if (!open) return null
 
@@ -182,17 +217,25 @@ export default function ChatPanel({ open, onClose, user, initialItem, showToast,
         <>
           {/* 메시지 헤더 */}
           <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <button onClick={() => {
-              setActiveRoom(null)
-              activeRoomRef.current = null
-              clearInterval(pollRef.current)
-            }} style={{ width: 26, height: 26, borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted)', cursor: 'pointer', fontSize: 12 }}>←</button>
+            <button onClick={leaveRoom} style={{ width: 26, height: 26, borderRadius: 7, border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted)', cursor: 'pointer', fontSize: 12 }}>←</button>
             <div style={{ width: 32, height: 32, borderRadius: 9, background: 'var(--surface2)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15 }}>👤</div>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 13, fontWeight: 700 }}>{activeRoom.partner_nickname || '상대방'}</div>
-              <div style={{ fontSize: 10, color: 'var(--accent3)' }}>● 온라인</div>
+              <div style={{ fontSize: 10, color: partnerTyping ? 'var(--accent)' : 'var(--muted)' }}>
+                {partnerTyping ? '입력 중...' : isLoser ? '습득자' : '분실자'}
+              </div>
             </div>
-            <button onClick={handleResolve} style={{ padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(108,252,208,0.3)', background: 'transparent', color: 'var(--accent3)', fontSize: 11, cursor: 'pointer', fontFamily: 'Noto Sans KR, sans-serif' }}>✅ 해결완료</button>
+            {roomOpen && isLoser && (
+              <button onClick={handleResolve} style={{ padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(108,252,208,0.3)', background: 'transparent', color: 'var(--accent3)', fontSize: 11, cursor: 'pointer', fontFamily: 'Noto Sans KR, sans-serif' }}>✅ 수령 확인</button>
+            )}
+            {roomOpen && !isLoser && (
+              <span style={{ fontSize: 10, color: 'var(--muted)' }}>분실자가 수령 확인 시 완료</span>
+            )}
+            {!roomOpen && (
+              <span style={{ padding: '3px 9px', borderRadius: 8, background: 'rgba(124,108,252,0.15)', color: 'var(--accent)', fontSize: 11, fontWeight: 700 }}>
+                {activeRoom.status === 'resolved' ? '해결 완료' : '종료됨'}
+              </span>
+            )}
           </div>
 
           {/* 물건 정보 */}
@@ -201,7 +244,9 @@ export default function ChatPanel({ open, onClose, user, initialItem, showToast,
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 700, color: 'var(--text)', fontSize: 12 }}>{activeRoom.item_title}</div>
             </div>
-            <span style={{ padding: '2px 8px', borderRadius: 99, background: 'rgba(108,252,208,0.12)', color: 'var(--accent3)', fontSize: 10, fontWeight: 700, border: '1px solid rgba(108,252,208,0.25)' }}>보관 중</span>
+            <span style={{ padding: '2px 8px', borderRadius: 99, background: 'rgba(108,252,208,0.12)', color: 'var(--accent3)', fontSize: 10, fontWeight: 700, border: '1px solid rgba(108,252,208,0.25)' }}>
+              {activeRoom.item_status === 'resolved' ? '반환 완료' : '보관 중'}
+            </span>
           </div>
 
           {/* 메시지 목록 */}
@@ -228,11 +273,12 @@ export default function ChatPanel({ open, onClose, user, initialItem, showToast,
                       border: isMe ? 'none' : '1px solid var(--border)',
                       borderBottomRightRadius: isMe ? 4 : 14,
                       borderBottomLeftRadius: isMe ? 14 : 4,
-                      opacity: msg.id?.startsWith('temp-') ? 0.7 : 1,
+                      opacity: String(msg.id).startsWith('temp-') ? 0.7 : 1,
                     }}>
                       {msg.content}
                     </div>
                     <div style={{ fontSize: 10, color: 'var(--muted)', padding: '0 2px' }}>
+                      {isMe && msg.read_at && <span style={{ color: 'var(--accent)', marginRight: 4 }}>읽음</span>}
                       {new Date(msg.created_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
                     </div>
                   </div>
@@ -244,17 +290,22 @@ export default function ChatPanel({ open, onClose, user, initialItem, showToast,
 
           {/* 입력창 */}
           <div style={{ padding: '8px 10px 14px', borderTop: '1px solid var(--border)', flexShrink: 0 }}>
-            <div style={{ display: 'flex', gap: 7, alignItems: 'flex-end' }}>
-              <textarea
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="메시지를 입력하세요..."
-                rows={1}
-                style={{ flex: 1, padding: '8px 13px', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 18, color: 'var(--text)', fontSize: 13, fontFamily: 'Noto Sans KR, sans-serif', outline: 'none', resize: 'none', minHeight: 34, maxHeight: 100, lineHeight: 1.5 }}
-              />
-              <button onClick={sendMessage} style={{ width: 34, height: 34, borderRadius: '50%', border: 'none', background: 'var(--accent)', color: '#fff', cursor: 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>➤</button>
-            </div>
+            {roomOpen ? (
+              <div style={{ display: 'flex', gap: 7, alignItems: 'flex-end' }}>
+                <textarea
+                  value={input}
+                  onChange={handleInput}
+                  onKeyDown={handleKeyDown}
+                  placeholder="메시지를 입력하세요... (연락처·링크 공유 불가)"
+                  rows={1}
+                  maxLength={200}
+                  style={{ flex: 1, padding: '8px 13px', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 18, color: 'var(--text)', fontSize: 13, fontFamily: 'Noto Sans KR, sans-serif', outline: 'none', resize: 'none', minHeight: 34, maxHeight: 100, lineHeight: 1.5 }}
+                />
+                <button onClick={sendMessage} style={{ width: 34, height: 34, borderRadius: '50%', border: 'none', background: 'var(--accent)', color: '#fff', cursor: 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>➤</button>
+              </div>
+            ) : (
+              <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--muted)', padding: 8 }}>종료된 채팅방입니다.</div>
+            )}
           </div>
         </>
       ) : (

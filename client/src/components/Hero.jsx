@@ -1,4 +1,26 @@
-export default function Hero({ onRegister, onAuth, onPoints, totalItems }) {
+import { useState } from 'react'
+import { getCurrentPosition, updateLocation } from '../lib/api'
+
+export default function Hero({ user, onRegister, onLost, onPoints, totalItems, nearMode, onLocated, onUserUpdate, showToast }) {
+  const [locating, setLocating] = useState(false)
+
+  // 위치 인증 → 서버에 저장 → 거리순 정렬
+  const handleLocate = async () => {
+    if (nearMode) { onLocated(false); showToast('최신순으로 정렬합니다.'); return }
+    setLocating(true)
+    try {
+      const { lat, lng } = await getCurrentPosition()
+      if (user) { await updateLocation(lat, lng); onUserUpdate() }
+      sessionStorage.setItem('pos', JSON.stringify({ lat, lng }))
+      onLocated(true)
+      showToast('📍 위치 인증 완료! 가까운 습득물부터 보여드려요.')
+    } catch (e) {
+      showToast(e.message, 'warn')
+    } finally {
+      setLocating(false)
+    }
+  }
+
   return (
     <div style={{ position: 'relative', padding: '36px 40px 28px', overflow: 'hidden' }}>
       <div style={{
@@ -34,7 +56,7 @@ export default function Hero({ onRegister, onAuth, onPoints, totalItems }) {
         </h1>
 
         <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.7, maxWidth: 500, marginBottom: 26, fontWeight: 300 }}>
-          습득자가 등록하면 실시간으로 반영됩니다. 물건을 돌려주면{' '}
+          습득자가 등록하면 실시간으로 반영되고, 분실 신고와 비슷한 물건은 자동으로 매칭해 알려드려요. 물건을 돌려주면{' '}
           <strong style={{ color: 'var(--gold)' }}>포인트</strong>와{' '}
           <strong style={{ color: 'var(--warm)' }}>신뢰 온도</strong>가 올라가요.
         </p>
@@ -49,44 +71,24 @@ export default function Hero({ onRegister, onAuth, onPoints, totalItems }) {
             📦 습득물 등록하기
           </button>
           
-          <button onClick={() => {
-            if (navigator.geolocation) {
-              navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                  const { latitude: lat, longitude: lng } = pos.coords;
-                  fetch('http://localhost:4000/api/auth/location', {
-                    method: 'PUT',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      ...(localStorage.getItem('token')
-                        ? { Authorization: `Bearer ${localStorage.getItem('token')}` }
-                        : {}),
-                    },
-                    body: JSON.stringify({ lat, lng }),
-                  }).then(() => {
-                    alert('📍 위치 인증 완료! 주변 분실물을 우선 표시합니다.');
-                  });
-                },
-                (err) => {
-                  if (err.code === 1) {
-                    alert('위치 접근 권한을 허용해주세요.');
-                  } else {
-                    alert('위치를 가져올 수 없습니다. 다시 시도해주세요.');
-                  }
-                },
-                { timeout: 10000, maximumAge: 60000 }
-              );
-            } else {
-              alert('이 브라우저는 위치 서비스를 지원하지 않습니다.');
-            }
-          }} style={{
+          <button onClick={onLost} style={{
             padding: '11px 24px', borderRadius: 10,
-            border: '1px solid var(--border)', background: 'transparent',
-            color: 'var(--text)', fontSize: 14, fontWeight: 500,
+            border: '1px solid rgba(252,108,154,0.4)', background: 'rgba(252,108,154,0.08)',
+            color: 'var(--accent2)', fontSize: 14, fontWeight: 700,
             cursor: 'pointer', fontFamily: 'Noto Sans KR, sans-serif',
           }}>
-            📍 위치 인증 후 검색
-        </button>
+            🙋 잃어버렸어요
+          </button>
+
+          <button onClick={handleLocate} disabled={locating} style={{
+            padding: '11px 24px', borderRadius: 10,
+            border: `1px solid ${nearMode ? 'var(--accent3)' : 'var(--border)'}`,
+            background: nearMode ? 'rgba(108,252,208,0.08)' : 'transparent',
+            color: nearMode ? 'var(--accent3)' : 'var(--text)', fontSize: 14, fontWeight: 500,
+            cursor: 'pointer', fontFamily: 'Noto Sans KR, sans-serif',
+          }}>
+            {locating ? '📍 위치 확인 중...' : nearMode ? '📍 내 주변순 정렬 중 (해제)' : '📍 위치 인증 후 검색'}
+          </button>
 
         </div>
 
@@ -97,7 +99,7 @@ export default function Hero({ onRegister, onAuth, onPoints, totalItems }) {
           border: '1px solid rgba(245,200,66,0.25)',
           fontSize: 12, color: 'var(--gold)', cursor: 'pointer',
         }}>
-          🪙 <strong>물건을 돌려주면 최대 500P 적립!</strong> &nbsp;·&nbsp; 포인트로 프리미엄 기능 이용하기 →
+          🪙 <strong>등록 100P + 반환 완료 200P 적립!</strong> &nbsp;·&nbsp; 포인트로 프리미엄 기능 이용하기 →
         </div>
       </div>
     </div>

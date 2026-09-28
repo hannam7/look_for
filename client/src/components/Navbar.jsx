@@ -1,6 +1,6 @@
 export default function Navbar({
-  user, userPoints, userTemp,
-  onAuth, onRegister, onChat, onPoints, onTrust, onLogout, onMyPage
+  user, userPoints, userTemp, unreadNotis = 0,
+  onHome, onAuth, onRegister, onLost, onChat, onNotifications, onPoints, onTrust, onLogout, onMyPage
 }) {
   const tempColor = userTemp >= 39.5 ? '#ff6b35' : userTemp >= 37.5 ? '#f5c842' : '#6cbcfc'
   const tempEmoji = userTemp >= 39.5 ? '🔥' : userTemp >= 37.5 ? '🌡' : '❄️'
@@ -23,12 +23,14 @@ export default function Navbar({
       </div>
 
       <div style={{ display: 'flex', gap: 4, background: 'var(--surface)', padding: 4, borderRadius: 10, border: '1px solid var(--border)' }}>
-        {['🔍 찾기', '📦 등록', '👤 내 게시물'].map((label, i) => (
+        {[
+          ['🔍 찾기', onHome],
+          ['📦 등록', onRegister],
+          ['🙋 분실 신고', onLost],
+          ['👤 마이페이지', onMyPage],
+        ].map(([label, handler], i) => (
           <button key={label}
-            onClick={() => {
-                if (i === 1) onRegister()
-                else if (i === 2) onMyPage()
-              }}
+            onClick={handler}
             style={{
               padding: '7px 16px', borderRadius: 7, border: 'none',
               background: i === 0 ? 'var(--accent)' : 'transparent',
@@ -41,6 +43,8 @@ export default function Navbar({
       </div>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        {user && (
+          <>
         {/* 포인트 */}
         <div onClick={onPoints} style={{
           display: 'flex', alignItems: 'center', gap: 6,
@@ -62,11 +66,29 @@ export default function Navbar({
           background: 'rgba(255,107,53,0.1)', border: '1px solid rgba(255,107,53,0.3)',
           cursor: 'pointer',
         }}>
-          <span>🌡</span>
+          <span>{tempEmoji}</span>
           <span style={{ fontFamily: 'Space Mono, monospace', fontSize: 13, fontWeight: 700, color: tempColor }}>
             {userTemp.toFixed(1)}°
           </span>
         </div>
+          </>
+        )}
+
+        {/* 알림 */}
+        <button onClick={onNotifications} title="알림" style={{
+          position: 'relative', width: 36, height: 34, borderRadius: 8,
+          border: '1px solid var(--border)', background: 'transparent',
+          color: 'var(--muted)', fontSize: 15, cursor: 'pointer',
+        }}>
+          🔔
+          {unreadNotis > 0 && (
+            <span style={{
+              position: 'absolute', top: -5, right: -5, minWidth: 17, height: 17, padding: '0 4px',
+              borderRadius: 9, background: 'var(--accent2)', color: '#fff', fontSize: 10, fontWeight: 700,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>{unreadNotis > 99 ? '99+' : unreadNotis}</span>
+          )}
+        </button>
 
         {/* 채팅 */}
         <button onClick={onChat} style={{
@@ -90,7 +112,7 @@ export default function Navbar({
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>
               {user.nickname || user.phone?.slice(-4)}
             </span>
-            <button onClick={onLogout} style={{
+            <button onClick={() => onLogout()} style={{
               padding: '6px 12px', borderRadius: 8,
               border: '1px solid var(--border)', background: 'transparent',
               color: 'var(--muted)', fontSize: 12, cursor: 'pointer',

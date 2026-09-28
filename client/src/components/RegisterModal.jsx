@@ -1,33 +1,57 @@
 import { useState, useRef } from 'react'
-import { createItem, uploadImages } from '../lib/api'
+import { createItem, updateItem, uploadImages, getCurrentPosition } from '../lib/api'
 
 const CATS = ['지갑·카드', '전자기기', '가방·파우치', '열쇠', '의류·액세서리', '기타']
+const toDateInput = (d) => (d ? new Date(d).toLocaleDateString('sv-SE') : new Date().toLocaleDateString('sv-SE'))
 
-export default function RegisterModal({ onClose, user, showToast, addPoints, addTemp, onSuccess, onNeedAuth }) {
+export default function RegisterModal({ onClose, user, editItem, showToast, onSuccess, onNeedAuth }) {
+  const isEdit = !!editItem
   const [form, setForm] = useState({
-    title: '', description: '', category: '',
-    found_date: new Date().toISOString().split('T')[0],
-    location_name: '', storage_place: '', hashtags: [],
+    title: editItem?.title || '',
+    description: editItem?.description || '',
+    category: editItem?.category || '',
+    found_date: toDateInput(editItem?.found_date),
+    location_name: editItem?.location_name || '',
+    storage_place: editItem?.storage_place || '',
+    hashtags: editItem?.hashtags || [],
+    lat: editItem?.lat != null ? Number(editItem.lat) : null,
+    lng: editItem?.lng != null ? Number(editItem.lng) : null,
   })
   const [tagInput, setTagInput] = useState('')
-  const [images, setImages] = useState([])
+  // { url } = 기존 이미지, { file, preview } = 새로 추가한 이미지
+  const [images, setImages] = useState((editItem?.images || []).map(url => ({ url, preview: url })))
   const [loading, setLoading] = useState(false)
+  const [locating, setLocating] = useState(false)
   const fileRef = useRef()
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
   const handleFiles = (files) => {
     const arr = Array.from(files).slice(0, 5 - images.length)
+    const tooBig = arr.find(f => f.size > 5 * 1024 * 1024)
+    if (tooBig) return showToast('사진은 5MB 이하만 가능합니다.', 'warn')
     const previews = arr.map(file => ({ file, preview: URL.createObjectURL(file) }))
     setImages(prev => [...prev, ...previews])
+  }
+
+  const handleLocate = async () => {
+    setLocating(true)
+    try {
+      const { lat, lng } = await getCurrentPosition()
+      setForm(f => ({ ...f, lat, lng }))
+      showToast('📍 현재 위치를 습득 위치로 설정했어요.')
+    } catch (e) {
+      showToast(e.message, 'warn')
+    } finally { setLocating(false) }
   }
 
   const handleTagKey = (e) => {
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault()
-      const tag = tagInput.trim().replace(',', '')
+      const tag = tagInput.trim().replace(/,/g, '')
       if (!tag) return
       const formatted = tag.startsWith('#') ? tag : '#' + tag
+      if (form.hashtags.length >= 10) return showToast('해시태그는 최대 10개입니다.', 'warn')
       if (!form.hashtags.includes(formatted)) set('hashtags', [...form.hashtags, formatted])
       setTagInput('')
     }
@@ -36,18 +60,30 @@ export default function RegisterModal({ onClose, user, showToast, addPoints, add
 
   const submit = async () => {
     if (!user) { onClose(); onNeedAuth(); return }
-    if (!form.title || !form.category || !form.location_name) return showToast('필수 항목을 입력하세요.', 'warn')
+    if (form.title.trim().length < 2 || !form.category || form.location_name.trim().length < 2)
+      return showToast('제목·카테고리·습득 장소를 입력하세요.', 'warn')
     setLoading(true)
     try {
-      let imageUrls = []
-      if (images.length) {
-        imageUrls = await uploadImages(images.map(i => i.file))
+      const newFiles = images.filter(i => i.file).map(i => i.file)
+      const uploaded = newFiles.length ? await uploadImages(newFiles) : []
+      let u = 0
+      const imageUrls = images.map(i => (i.file ? uploaded[u++] : i.url)).filter(Boolean)
+      const payload = { ...form, images: imageUrls }
+
+      if (isEdit) {
+        const item = await updateItem(editItem.id, payload)
+        showToast('✏️ 게시물을 수정했어요.')
+        onSuccess(item, true)
+      } else {
+        const item = await createItem(payload)
+        showToast(
+          item.matched
+            ? `📦 등록 완료! +${item.reward.amount}P · 분실 신고 ${item.matched}건과 매칭되어 알림을 보냈어요.`
+            : `📦 등록 완료! +${item.reward.amount}P 적립!`,
+          'gold'
+        )
+        onSuccess(item, false)
       }
-      const item = await createItem({ ...form, images: imageUrls })
-      addPoints(100, '습득물 등록')
-      addTemp(0.1)
-      showToast('📦 등록 완료! +100P 적립!')
-      onSuccess(item)
       onClose()
     } catch (e) {
       showToast(e.message, 'warn')
@@ -70,8 +106,8 @@ export default function RegisterModal({ onClose, user, showToast, addPoints, add
       }}>
         <div style={{ padding: '20px 24px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <div style={{ fontSize: 18, fontWeight: 800 }}>📦 습득물 등록</div>
-            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>등록 시 100P + 반환 완료 시 최대 400P 적립!</div>
+            <div style={{ fontSize: 18, fontWeight: 800 }}>{isEdit ? '✏️ 습득물 수정' : '📦 습득물 등록'}</div>
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>{isEdit ? '내용을 수정하면 분실 신고와 다시 매칭해요.' : '등록 시 100P + 반환 완료 시 200P 적립!'}</div>
           </div>
           <button onClick={onClose} style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted)', cursor: 'pointer', fontSize: 14 }}>✕</button>
         </div>
@@ -117,7 +153,17 @@ export default function RegisterModal({ onClose, user, showToast, addPoints, add
 
           <div>
             <label style={labelStyle}>습득 장소 *</label>
-            <input style={inputStyle} placeholder="예: 강남역 2번 출구" value={form.location_name} onChange={e => set('location_name', e.target.value)} />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input style={inputStyle} placeholder="예: 강남역 2번 출구" value={form.location_name} onChange={e => set('location_name', e.target.value)} />
+              <button type="button" onClick={handleLocate} disabled={locating} style={{
+                flexShrink: 0, padding: '0 12px', borderRadius: 9, cursor: 'pointer', fontSize: 12,
+                fontFamily: 'Noto Sans KR, sans-serif', whiteSpace: 'nowrap',
+                border: `1px solid ${form.lat != null ? 'var(--accent3)' : 'var(--border)'}`,
+                background: form.lat != null ? 'rgba(108,252,208,0.08)' : 'var(--surface2)',
+                color: form.lat != null ? 'var(--accent3)' : 'var(--muted)',
+              }}>{locating ? '확인 중...' : form.lat != null ? '📍 좌표 저장됨' : '📍 현재 위치'}</button>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>현재 위치를 저장하면 '내 주변순' 정렬과 분실물 매칭 정확도가 올라가요.</div>
           </div>
 
           <div>
@@ -149,7 +195,7 @@ export default function RegisterModal({ onClose, user, showToast, addPoints, add
 
           {/* 포인트 안내 */}
           <div style={{ padding: 12, background: 'rgba(245,200,66,0.08)', border: '1px solid rgba(245,200,66,0.2)', borderRadius: 10, fontSize: 12, color: 'var(--gold)' }}>
-            🪙 등록 완료: <strong>+100P</strong> &nbsp;·&nbsp; 반환 확인: <strong>+200~400P</strong> &nbsp;·&nbsp; 신뢰 온도: <strong>+0.5°</strong>
+            🪙 등록 완료: <strong>+100P</strong> &nbsp;·&nbsp; 반환 확인: <strong>+200P</strong> &nbsp;·&nbsp; 신뢰 온도: <strong>+0.5°</strong>
           </div>
 
           <button onClick={submit} disabled={loading} style={{
@@ -158,7 +204,7 @@ export default function RegisterModal({ onClose, user, showToast, addPoints, add
             color: '#fff', fontSize: 14, fontWeight: 700, cursor: 'pointer',
             fontFamily: 'Noto Sans KR, sans-serif',
           }}>
-            {loading ? '등록 중...' : '🚀 실시간 등록하기 (+100P)'}
+            {loading ? (isEdit ? '저장 중...' : '등록 중...') : isEdit ? '💾 수정 내용 저장' : '🚀 실시간 등록하기 (+100P)'}
           </button>
         </div>
       </div>
