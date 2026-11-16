@@ -16,7 +16,7 @@ function getTrustStyle(temp) {
   return { cls: 'cool', emoji: '❄️', color: '#6cbcfc', border: 'rgba(108,188,252,0.35)', bg: 'rgba(108,188,252,0.2)' }
 }
 
-function ItemCard({ item, onDetail, onChat, onBookmark }) {
+function ItemCard({ item, nearMode, onDetail, onChat, onBookmark }) {
   const trust = getTrustStyle(item.trust_temp || 36.5)
   const isNew = Date.now() - new Date(item.created_at) < 1000 * 60 * 60 * 3
 
@@ -85,6 +85,7 @@ function ItemCard({ item, onDetail, onChat, onBookmark }) {
           <span style={{ fontSize: 11, color: 'var(--muted)' }}>
             📍 {item.location_name}
             {item.distance_km != null && <span style={{ color: 'var(--accent3)', marginLeft: 4 }}>· {item.distance_km}km</span>}
+            {nearMode && item.distance_km == null && <span style={{ marginLeft: 4 }}>· 위치 미등록</span>}
           </span>
           <span style={{ fontSize: 10, color: 'var(--muted)', fontFamily: 'Space Mono, monospace' }}>
             {new Date(item.found_date).toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' })}
@@ -230,7 +231,7 @@ export default function ItemGrid({ filters, setFilters, reloadKey, user, items, 
           )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
             {items.map(item => (
-              <ItemCard key={item.id} item={item} onDetail={onDetail} onChat={onChat} onBookmark={toggleBookmark} />
+              <ItemCard key={item.id} item={item} nearMode={filters.sort === 'near'} onDetail={onDetail} onChat={onChat} onBookmark={toggleBookmark} />
             ))}
 
             {/* 등록 유도 카드 */}

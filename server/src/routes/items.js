@@ -74,14 +74,15 @@ router.get('/', optionalAuth, async (req, res) => {
   const nearMode = sort === 'near' && !isNaN(lat) && !isNaN(lng);
 
   let distanceSelect = 'NULL::float AS distance_km';
-  // 상단 노출(포인트 사용) 중인 게시물을 항상 먼저
+  // 최신순: 상단 노출(포인트 사용) 중인 게시물을 먼저
   const boostFirst = '(i.boosted_until IS NOT NULL AND i.boosted_until > NOW()) DESC';
   let orderBy = `${boostFirst}, i.created_at DESC`;
   if (nearMode) {
     params.push(lat, lng);
     const d = distanceSql(params.length - 1, params.length);
     distanceSelect = `CASE WHEN i.lat IS NULL THEN NULL ELSE ROUND(${d}::numeric, 1)::float END AS distance_km`;
-    orderBy = `${boostFirst}, (i.lat IS NULL), ${d} ASC, i.created_at DESC`;
+    // 내 주변순은 거리만 기준 (상단 노출보다 위치가 우선)
+    orderBy = `(i.lat IS NULL), ${d} ASC, i.created_at DESC`;
   }
 
   params.push(req.userId || null);

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { createItem, updateItem, uploadImages, getCurrentPosition } from '../lib/api'
 
 const CATS = ['지갑·카드', '전자기기', '가방·파우치', '열쇠', '의류·액세서리', '기타']
@@ -34,16 +34,20 @@ export default function RegisterModal({ onClose, user, editItem, showToast, onSu
     setImages(prev => [...prev, ...previews])
   }
 
-  const handleLocate = async () => {
+  const handleLocate = async (silent = false) => {
     setLocating(true)
     try {
       const { lat, lng } = await getCurrentPosition()
-      setForm(f => ({ ...f, lat, lng }))
-      showToast('📍 현재 위치를 습득 위치로 설정했어요.')
+      setForm(f => ({ ...f, lat: f.lat ?? lat, lng: f.lng ?? lng, ...(silent ? {} : { lat, lng }) }))
+      if (!silent) showToast('📍 현재 위치를 습득 위치로 설정했어요.')
     } catch (e) {
-      showToast(e.message, 'warn')
+      if (!silent) showToast(e.message, 'warn')
     } finally { setLocating(false) }
   }
+
+  // 새 등록이면 현재 위치를 자동으로 습득 위치 좌표로 저장 (권한 거부 시 조용히 넘어감)
+  //   좌표가 있어야 '내 주변순' 정렬과 매칭 위치 점수에 반영됨
+  useEffect(() => { if (!editItem) handleLocate(true) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleTagKey = (e) => {
     if (e.key === 'Enter' || e.key === ',') {
@@ -155,7 +159,7 @@ export default function RegisterModal({ onClose, user, editItem, showToast, onSu
             <label style={labelStyle}>습득 장소 *</label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input style={inputStyle} placeholder="예: 강남역 2번 출구" value={form.location_name} onChange={e => set('location_name', e.target.value)} />
-              <button type="button" onClick={handleLocate} disabled={locating} style={{
+              <button type="button" onClick={() => handleLocate()} disabled={locating} style={{
                 flexShrink: 0, padding: '0 12px', borderRadius: 9, cursor: 'pointer', fontSize: 12,
                 fontFamily: 'Noto Sans KR, sans-serif', whiteSpace: 'nowrap',
                 border: `1px solid ${form.lat != null ? 'var(--accent3)' : 'var(--border)'}`,

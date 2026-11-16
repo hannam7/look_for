@@ -223,6 +223,11 @@ describe('포인트 · 통계', () => {
     const list = (await request(app).get('/api/items')).body.items;
     expect(list[0].id).toBe(older.id); // 더 늦게 올린 게시물보다 위
     expect(list[0].is_boosted).toBe(true);
+    // 내 주변순은 상단 노출보다 거리가 우선
+    const { body: near } = await request(app).post('/api/items').set(bearer(B.token))
+      .send({ title: '바로 옆 게시물', category: '기타', found_date: today, location_name: '여기', lat: 37.5, lng: 127.0 });
+    const nearList = (await request(app).get('/api/items?sort=near&lat=37.5001&lng=127.0001')).body.items;
+    expect(nearList[0].id).toBe(near.id);
   });
   test('신뢰 인증 뱃지: 부족하면 400, 구매 후 표시, 중복 구매 409', async () => {
     expect((await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '신뢰 인증 뱃지' })).status).toBe(400); // 200P

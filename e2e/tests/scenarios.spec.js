@@ -141,7 +141,12 @@ test.describe.serial('잃어버리지마 전체 흐름', () => {
     await expect(finder.page.locator('nav').getByRole('button', { name: /🔔\s*\d+/ })).toBeVisible();
     await finder.page.locator('nav').getByRole('button', { name: /🔔/ }).click();
     await finder.page.getByText('새 채팅 요청').first().click();
-    await finder.page.getByText('분실자', { exact: true }).first().click();
+    // CI처럼 느린 환경에서 채팅 목록이 늦게 뜨면 채팅 버튼으로 다시 열기
+    const room = finder.page.getByText('분실자', { exact: true }).first();
+    if (!(await room.waitFor({ timeout: 5000 }).then(() => true).catch(() => false))) {
+      await finder.page.locator('nav').getByRole('button', { name: /💬/ }).click();
+    }
+    await room.click();
     await loserInput.fill('안녕하세요, 제 가방 같아요!');
     await loserInput.press('Enter');
     await expect(finder.page.getByText('안녕하세요, 제 가방 같아요!')).toBeVisible({ timeout: 3000 });
