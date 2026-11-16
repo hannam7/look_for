@@ -1,0 +1,157 @@
+# 잃어버리지마 CI — main에 push 하거나 PR을 열면 자동 실행
+#   1) server : 보안 점검 → DB 마이그레이션 → 단위 · 통합 테스트(117개) → 커버리지 리포트
+#   2) client : 보안 점검 → 린트 → 빌드
+#   3) e2e    : 1·2가 통과하면 실제 서버 + 화면을 띄워 시나리오 15개(Playwright) 실행
+# 배포(CD)는 Vercel · Railway 가 main 브랜치를 감시해 자동으로 진행 (docs/CI_CD_구성.md 참고)
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+  server:
+    name: 서버 테스트
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lookfor
+          POSTGRES_PASSWORD: lookfor
+          POSTGRES_DB: lookfor_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U lookfor"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://lookfor:lookfor@localhost:5432/lookfor_test
+      JWT_SECRET: ci-test-secret
+      CLIENT_URL: http://localhost:5173
+      NODE_ENV: test
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: 의존성 설치
+        run: npm ci
+      - name: 보안 점검 (운영 의존성, high 이상이면 실패)
+        run: npm audit --omit=dev --audit-level=high
+      - name: DB 스키마 생성
+        run: npm run migrate
+      - name: 단위 + 통합 테스트 (커버리지 포함)
+        run: npm run test:coverage -- --coverageReporters=text-summary --coverageReporters=html
+      - name: 커버리지 리포트 업로드
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-coverage
+          path: server/coverage
+          retention-days: 14
+
+  client:
+    name: 프론트 빌드
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: 의존성 설치
+        run: npm ci
+      - name: 보안 점검 (운영 의존성, high 이상이면 실패)
+        run: npm audit --omit=dev --audit-level=high
+      - name: 린트
+        run: npm run lint
+      - name: 빌드
+        run: npm run build
+        env:
+          VITE_API_URL: https://lookfor-production.up.railway.app
+
+  e2e:
+    name: 시나리오 테스트 (E2E)
+    needs: [server, client]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lookfor
+          POSTGRES_PASSWORD: lookfor
+          POSTGRES_DB: lookfor_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U lookfor"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://lookfor:lookfor@localhost:5432/lookfor_e2e
+      JWT_SECRET: ci-e2e-secret
+      CLIENT_URL: http://localhost:5173
+      PORT: 4000
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: 의존성 설치
+        run: |
+          npm ci --prefix server
+          npm ci --prefix client
+          npm ci --prefix e2e
+      - name: 브라우저 설치
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+      - name: DB 준비 (스키마 + 샘플 데이터)
+        working-directory: server
+        run: npm run migrate && npm run seed
+      - name: 서버 · 화면 실행
+        run: |
+          (cd server && npm start > ../server.log 2>&1 &)
+          (cd client && VITE_API_URL=http://localhost:4000 npx vite --port 5173 --strictPort > ../client.log 2>&1 &)
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:4000/health > /dev/null && curl -sf http://localhost:5173 > /dev/null; then echo "ready"; exit 0; fi
+            sleep 2
+          done
+          echo "서버가 시작되지 않음"; cat server.log client.log; exit 1
+      - name: 시나리오 15개 실행
+        working-directory: e2e
+        run: npx playwright test
+        env:
+          API_URL: http://localhost:4000
+          BASE_URL: http://localhost:5173
+      - name: 실행 로그 · 리포트 업로드
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+            server.log
+            client.log
+          retention-days: 14

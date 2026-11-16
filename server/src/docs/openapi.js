@@ -157,7 +157,7 @@ module.exports = {
 
     '/api/lost-reports': { post: op('LostReports', '분실 신고 등록 → 즉시 매칭', {
       security: auth, body: ref('LostReportInput'),
-      description: '카테고리(30)·해시태그(20)·키워드(20)·날짜(15)·위치(15) 점수 합산, 총점 50점 이상 + 내용 유사도(해시태그+키워드) 8점 이상 매칭',
+      description: '카테고리(30)·해시태그(20)·키워드(20)·날짜(15)·위치(15) 점수 합산, 색상 불일치 -50, 총점 50점 이상 + 내용 유사도(해시태그+키워드) 8점 이상 매칭',
       responses: { 201: ok('등록 + 매칭 결과', { type: 'object', properties: { matches: { type: 'array', items: ref('MatchedItem') } } }) },
     }) },
     '/api/lost-reports/mine': { get: op('LostReports', '내 분실 신고 목록', { security: auth }) },

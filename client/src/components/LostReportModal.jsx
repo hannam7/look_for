@@ -103,7 +103,7 @@ export default function LostReportModal({ onClose, showToast, onDetail, onOpenMy
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
                 <label style={labelStyle}>분실 날짜 *</label>
-                <input type="date" style={inputStyle} value={form.lost_date} onChange={e => set('lost_date', e.target.value)} />
+                <input type="date" style={inputStyle} max={new Date().toLocaleDateString('sv-SE')} value={form.lost_date} onChange={e => set('lost_date', e.target.value)} />
               </div>
               <div>
                 <label style={labelStyle}>카테고리 *</label>

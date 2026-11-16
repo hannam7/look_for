@@ -62,6 +62,9 @@ export default function MatchList({ matches, onDetail }) {
               ))}
             </div>
           )}
+          {m.score_detail?.color < 0 && (
+            <div style={{ fontSize: 10, color: 'var(--accent2)', marginTop: 6 }}>색상이 달라 {m.score_detail.color}점</div>
+          )}
         </div>
       ))}
     </div>

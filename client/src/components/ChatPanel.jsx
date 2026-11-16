@@ -2,8 +2,15 @@ import { useState, useEffect, useRef } from 'react'
 import { fetchRooms, createRoom, fetchMessages, sendMessage as apiSend, resolveRoom } from '../lib/api'
 import { getSocket } from '../lib/socket'
 
-// 스팸 사전 차단 (서버에서도 동일하게 검증)
-const SPAM_PATTERNS = [/https?:\/\//i, /www\./i, /01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}/, /광고/, /홍보/]
+// 스팸 사전 차단 (서버 utils/spamFilter.js 와 동일한 규칙)
+const SPAM_PATTERNS = [
+  /https?:\/\/|www\.|[a-z0-9-]+\.(com|net|kr|co\.kr|io|me|ly)(\/|\b)/i,
+  /01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}/,
+  /[\w.+-]+@[\w-]+\.[a-z]{2,}/i,
+  /(카톡|카카오톡|kakao|라인|텔레그램|telegram|인스타|insta)\s*(아이디|id|ID|:)/i,
+  /오픈\s*채팅|open\.kakao/i,
+  /(광고|홍보)\s*(문의|합니다|해요|드립니다|환영)/,
+]
 
 export default function ChatPanel({ open, onClose, user, initialItem, showToast, onResolved, onRead }) {
   const [rooms, setRooms] = useState([])
@@ -52,8 +59,11 @@ export default function ChatPanel({ open, onClose, user, initialItem, showToast,
     setActiveRoom(room)
     activeRoomRef.current = room
     setMessages([])
-    getSocket()?.emit('join_room', room.id)
     await loadMessages(room)
+    // 입장 처리(권한 확인)가 끝난 뒤 한 번 더 불러와 그 사이 도착한 메시지 누락 방지
+    getSocket()?.emit('join_room', room.id, () => {
+      if (activeRoomRef.current?.id === room.id) loadMessages(room)
+    })
   }
 
   // 실시간 이벤트 구독
@@ -76,7 +86,11 @@ export default function ChatPanel({ open, onClose, user, initialItem, showToast,
       // 보고 있는 방의 메시지는 바로 읽음 처리
       if (msg.sender_id !== user?.id) fetchMessages(msg.room_id).then(() => onRead?.()).catch(() => {})
     }
-    const onChatUpdate = () => loadRooms()
+    // 상대가 보낸 메시지 등 채팅방 변화 → 목록 갱신, 보고 있는 방이면 메시지도 다시 불러옴
+    const onChatUpdate = (d) => {
+      loadRooms()
+      if (d?.room_id && activeRoomRef.current?.id === d.room_id) loadMessages(activeRoomRef.current)
+    }
     const onTyping = ({ room_id }) => {
       if (activeRoomRef.current?.id !== room_id) return
       setPartnerTyping(true)

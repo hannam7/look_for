@@ -140,7 +140,7 @@ export default function RegisterModal({ onClose, user, editItem, showToast, onSu
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
               <label style={labelStyle}>습득 날짜 *</label>
-              <input type="date" style={inputStyle} value={form.found_date} onChange={e => set('found_date', e.target.value)} />
+              <input type="date" style={inputStyle} max={new Date().toLocaleDateString('sv-SE')} value={form.found_date} onChange={e => set('found_date', e.target.value)} />
             </div>
             <div>
               <label style={labelStyle}>카테고리 *</label>

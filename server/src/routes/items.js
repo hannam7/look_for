@@ -9,10 +9,8 @@ const router = express.Router();
 
 const CATS = ['지갑·카드', '전자기기', '가방·파우치', '열쇠', '의류·액세서리', '기타'];
 
-const normalizeTags = (tags) =>
-  Array.isArray(tags)
-    ? [...new Set(tags.map((t) => String(t).trim()).filter(Boolean).map((t) => (t.startsWith('#') ? t : '#' + t)))].slice(0, 10)
-    : [];
+const { normalizeTags } = require('../utils/tags');
+const { isNotFuture } = require('../utils/date');
 
 // 거리(km) 계산 SQL — $latIdx, $lngIdx 파라미터 위치를 받아 생성
 const distanceSql = (latIdx, lngIdx) => `
@@ -120,7 +118,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
 const itemValidators = [
   body('title').trim().isLength({ min: 2, max: 200 }).withMessage('제목은 2~200자로 입력하세요.'),
   body('category').isIn(CATS).withMessage('카테고리를 선택하세요.'),
-  body('found_date').isISO8601().withMessage('습득 날짜가 올바르지 않습니다.'),
+  body('found_date').isISO8601().withMessage('습득 날짜가 올바르지 않습니다.')
+    .custom(isNotFuture).withMessage('습득 날짜는 오늘 이후일 수 없습니다.'),
   body('location_name').trim().isLength({ min: 2, max: 200 }).withMessage('습득 장소를 입력하세요.'),
   body('lat').optional({ nullable: true }).isFloat({ min: -90, max: 90 }),
   body('lng').optional({ nullable: true }).isFloat({ min: -180, max: 180 }),
@@ -161,6 +160,9 @@ router.put('/:id', requireAuth, itemValidators, validate, async (req, res) => {
   const { rows: found } = await query("SELECT user_id, status FROM items WHERE id=$1 AND status!='deleted'", [req.params.id]);
   if (!found.length) return res.status(404).json({ error: '게시물 없음' });
   if (found[0].user_id !== req.userId) return res.status(403).json({ error: '권한 없음' });
+  // 반환 완료 · 숨김 게시물은 수정 불가 (수정 시 매칭 알림이 다시 나가는 문제 방지)
+  if (found[0].status !== 'active')
+    return res.status(409).json({ error: '보관 중인 게시물만 수정할 수 있습니다.' });
 
   const {
     title, description, category, found_date,
@@ -185,7 +187,21 @@ router.delete('/:id', requireAuth, async (req, res) => {
   if (!rows.length) return res.status(404).json({ error: '게시물 없음' });
   if (rows[0].user_id !== req.userId) return res.status(403).json({ error: '권한 없음' });
 
-  await query("UPDATE items SET status='deleted', updated_at=NOW() WHERE id=$1", [req.params.id]);
+  await withTransaction(async (client) => {
+    await client.query("UPDATE items SET status='deleted', updated_at=NOW() WHERE id=$1", [req.params.id]);
+    // 진행 중인 채팅방 종료
+    const { rows: rooms } = await client.query(
+      "UPDATE chat_rooms SET status='closed' WHERE item_id=$1 AND status='open' RETURNING id",
+      [req.params.id]
+    );
+    for (const r of rooms) {
+      await client.query(
+        `INSERT INTO messages (room_id, sender_id, content, type)
+         VALUES ($1,$2,'게시물이 삭제되어 채팅이 종료되었습니다.','system')`,
+        [r.id, req.userId]
+      );
+    }
+  });
   res.json({ message: '삭제되었습니다.' });
 });
 

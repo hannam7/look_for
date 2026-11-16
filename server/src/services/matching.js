@@ -11,6 +11,8 @@
  *   날짜            15    습득일이 분실일 이후일수록, 가까울수록 높음 (14일 이내)
  *   위치            15    좌표가 있으면 거리(5km 이내) / 없으면 장소명 토큰 겹침
  *
+ *   색상 불일치  -50    두 글 모두 색상이 있는데 서로 다르면 감점 (갈색 지갑 ↔ 검은 지갑)
+ *
  *   아래 두 조건을 모두 만족해야 매칭으로 저장한다.
  *    - 총점 MATCH_THRESHOLD(50점) 이상
  *    - 내용 유사도(해시태그 + 키워드) MIN_CONTENT_SCORE(8점) 이상
@@ -25,17 +27,49 @@ const MIN_CONTENT_SCORE = 8;
 const DATE_WINDOW_DAYS = 14;
 const DISTANCE_WINDOW_KM = 5;
 
+const COLOR_PENALTY = -50;
+// 색상 계열 (같은 계열은 같은 색으로 봄)
+const COLOR_FAMILIES = {
+  black: ['검은', '검정', '블랙', '까만'],
+  white: ['흰', '하얀', '화이트', '흰색'],
+  brown: ['갈색', '브라운', '밤색'],
+  red: ['빨간', '빨강', '레드'],
+  blue: ['파란', '파랑', '블루', '남색', '네이비', '하늘색'],
+  green: ['초록', '녹색', '그린', '카키'],
+  yellow: ['노란', '노랑', '옐로'],
+  gray: ['회색', '그레이', '쥐색'],
+  pink: ['분홍', '핑크'],
+  purple: ['보라', '퍼플'],
+  beige: ['베이지', '아이보리'],
+  silver: ['은색', '실버'],
+  gold: ['금색', '골드'],
+  orange: ['주황', '오렌지'],
+};
+const colorsOf = (text = '') => {
+  const t = String(text).toLowerCase();
+  return new Set(Object.entries(COLOR_FAMILIES).filter(([, ws]) => ws.some((w) => t.includes(w))).map(([k]) => k));
+};
+
 const STOPWORDS = new Set(['근처', '에서', '발견', '분실', '잃어버림', '잃어버렸어요', '있습니다', '입니다', '주세요']);
 
 // ---------- 유틸 ----------
 
-// 한글/영문/숫자 토큰 추출 (2글자 이상, 불용어 제외)
+// 조사 제거 (3글자 이상 단어만 — "지갑을" → "지갑", "케이스는" → "케이스")
+const JOSA = ['에서', '으로', '에게', '을', '를', '은', '는', '에', '로'];
+const stripJosa = (t) => {
+  if (t.length < 3 || !/[가-힣]$/.test(t)) return t;
+  const j = JOSA.find((x) => t.endsWith(x) && t.length - x.length >= 2);
+  return j ? t.slice(0, -j.length) : t;
+};
+
+// 한글/영문/숫자 토큰 추출 (2글자 이상, 불용어 제외, 조사 제거)
 const tokenize = (text = '') =>
   new Set(
     String(text)
       .toLowerCase()
       .replace(/[^0-9a-z가-힣\s]/g, ' ')
       .split(/\s+/)
+      .map(stripJosa)
       .filter((t) => t.length >= 2 && !STOPWORDS.has(t))
   );
 
@@ -49,12 +83,17 @@ const jaccard = (a, b) => {
   return inter / (a.size + b.size - inter);
 };
 
+// 두 단어가 같은 뜻인지 (완전 일치 또는 앞부분 일치: "검은" ↔ "검은색", "카드" ↔ "카드지갑")
+const similarWord = (x, y) =>
+  x === y || (Math.min(x.length, y.length) >= 2 && (x.startsWith(y) || y.startsWith(x)));
+
 // 작은 집합 기준 겹침 비율 (키워드 개수 차이가 큰 경우에 유리)
 const overlap = (a, b) => {
   if (!a.size || !b.size) return 0;
+  const [small, big] = a.size <= b.size ? [a, b] : [b, a];
   let inter = 0;
-  for (const x of a) if (b.has(x)) inter++;
-  return inter / Math.min(a.size, b.size);
+  for (const x of small) if ([...big].some((y) => similarWord(x, y))) inter++;
+  return inter / small.size;
 };
 
 // 두 좌표 사이 거리 (km, 하버사인 공식)
@@ -104,7 +143,14 @@ const scoreMatch = (lost, item) => {
     detail.location = Math.round(overlap(tokenize(lost.location_name), tokenize(item.location_name)) * WEIGHTS.location);
   }
 
-  const score = detail.category + detail.hashtag + detail.keyword + detail.date + detail.location;
+  // 6) 색상 불일치 감점
+  const lostColors = colorsOf(`${lost.title} ${lost.description || ''} ${(lost.hashtags || []).join(' ')}`);
+  const itemColors = colorsOf(`${item.title} ${item.description || ''} ${(item.hashtags || []).join(' ')}`);
+  if (lostColors.size && itemColors.size && ![...lostColors].some((c) => itemColors.has(c))) {
+    detail.color = COLOR_PENALTY;
+  }
+
+  const score = Math.max(0, detail.category + detail.hashtag + detail.keyword + detail.date + detail.location + (detail.color || 0));
   return { score, detail };
 };
 
@@ -182,5 +228,5 @@ const matchNewItem = async (item) => {
 
 module.exports = {
   scoreMatch, isMatch, matchLostReport, matchNewItem,
-  tokenize, haversineKm, MATCH_THRESHOLD, MIN_CONTENT_SCORE, WEIGHTS,
+  tokenize, stripJosa, similarWord, overlap, jaccard, colorsOf, haversineKm, MATCH_THRESHOLD, MIN_CONTENT_SCORE, WEIGHTS,
 };

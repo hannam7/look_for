@@ -21,12 +21,17 @@ app.use(cors({
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// 인증번호 발송 요청 제한 (1분 5회)
-app.use('/api/auth/send-code', rateLimit({
-  windowMs: 60 * 1000, limit: 5,
-  standardHeaders: true, legacyHeaders: false,
-  message: { error: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.' },
-}));
+// 인증번호 발송 요청 제한
+//  - 같은 번호: 1분 5회
+//  - 같은 IP: 1분 60회 (학교 와이파이처럼 여러 명이 같은 IP를 써도 로그인 가능)
+const tooMany = { error: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.' };
+app.use('/api/auth/send-code',
+  rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false, message: tooMany }),
+  rateLimit({
+    windowMs: 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false, message: tooMany,
+    keyGenerator: (req) => `phone:${String(req.body?.phone || '').replace(/\D/g, '')}`,
+  })
+);
 
 // 로컬 업로드 이미지 (Supabase 미사용 시)
 app.use('/uploads', express.static(LOCAL_DIR));

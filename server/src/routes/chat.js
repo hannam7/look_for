@@ -10,9 +10,7 @@ const router = express.Router();
 
 router.use(requireAuth);
 
-// 스팸 필터 — 외부 링크·연락처·광고 차단 (서버 최종 검증)
-const SPAM_PATTERNS = [/https?:\/\//i, /www\./i, /01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}/, /광고/, /홍보/];
-const isSpam = (text) => SPAM_PATTERNS.some((re) => re.test(text));
+const { checkSpam } = require('../utils/spamFilter');
 
 // 채팅방 참여자 확인
 const getRoomForUser = async (roomId, userId) => {
@@ -128,8 +126,9 @@ router.post('/rooms/:roomId/messages',
     if (room.status !== 'open') return res.status(400).json({ error: '종료된 채팅방입니다.' });
 
     const { content } = req.body;
-    if (isSpam(content))
-      return res.status(400).json({ error: '개인 연락처나 외부 링크는 공유할 수 없습니다.' });
+    const spam = checkSpam(content);
+    if (spam)
+      return res.status(400).json({ error: `개인 연락처나 외부 링크는 공유할 수 없습니다. (${spam})` });
 
     const { rows } = await query(
       `INSERT INTO messages (room_id, sender_id, content, type)

@@ -43,7 +43,9 @@ look_for/
 │   │   ├── socket/         # 실시간 채팅
 │   │   ├── docs/           # OpenAPI 명세
 │   │   └── db/             # schema.sql, migrate, seed
-│   └── tests/              # 단위 · 통합 테스트
+│   └── tests/              # unit/ 단위 · integration/ 통합 테스트
+├── e2e/                    # 시스템 테스트 (Playwright 시나리오 15개)
+├── docs/                   # 테스트 결과서
 └── docker-compose.yml      # 로컬 DB + 서버
 ```
 
@@ -85,7 +87,30 @@ npm install && npm run dev
 | `npm run migrate` | `schema.sql` 적용 |
 | `npm run seed` | 샘플 데이터 (샘플 계정 데이터만 초기화 후 재생성) |
 | `npm test` | 단위 + 통합 테스트 (`.env.test`의 **테스트 전용 DB** 필요) |
-| `npm run test:unit` | 매칭 알고리즘 단위 테스트 (DB 불필요) |
+| `npm run test:unit` | 단위 테스트만 (DB 불필요) |
+| `npm run test:integration` | API ↔ DB · Socket.io 통합 테스트 |
+| `npm run test:coverage` | 커버리지 리포트 (`server/coverage/index.html`) |
+
+### 시스템 테스트 (E2E)
+
+서버와 프론트를 실행한 뒤 `e2e` 폴더에서 실행합니다. 사용자 시나리오 15개를 브라우저로 자동 검증합니다.
+
+```bash
+cd e2e && npm install && npx playwright install chromium
+API_URL=http://localhost:4000 npx playwright test
+```
+
+테스트 결과는 [`docs/테스트_결과서.md`](docs/테스트_결과서.md), 2학기 전체 버그 31건의 유형별 분석은 [`docs/버그_리포트.md`](docs/버그_리포트.md)에 정리되어 있습니다.
+
+## CI/CD · 배포
+
+| 구분 | 내용 |
+|---|---|
+| CI (`.github/workflows/ci.yml`) | main push · PR마다 ① 서버 테스트(보안 점검 · 마이그레이션 · 단위/통합 117개) ② 프론트 빌드(보안 점검 · ESLint · 빌드) ③ E2E 13개 |
+| CD | Vercel(프론트) · Railway(백엔드, CI 통과 후 배포)가 main push 시 자동 배포 |
+| 운영 점검 (`.github/workflows/health.yml`) | 매일 09:00(KST) 서버 `/health` · DB · 사이트 접속 확인, 실패 시 메일 알림 |
+
+자세한 구성과 장애 대응은 [`docs/CI_CD_배포_가이드.md`](docs/CI_CD_배포_가이드.md)를 참고하세요.
 
 ## 핵심 로직: 분실물 자동 매칭
 
@@ -100,6 +125,7 @@ npm install && npm run dev
 | 키워드 | 20 | 제목·설명 토큰 겹침 비율 |
 | 날짜 | 15 | 분실일 이후 습득, 14일 이내일수록 높음 |
 | 위치 | 15 | 좌표 거리(하버사인, 5km 이내) / 좌표 없으면 장소명 비교 |
+| 색상 불일치 | -50 | 두 글 모두 색상이 있는데 계열이 다르면 감점 (남색 = 네이비는 같은 계열) |
 
 - **매칭 조건**: 총점 50점 이상 **그리고** 해시태그+키워드 8점 이상 (같은 카테고리·같은 날짜만으로 매칭되는 것 방지)
 - **실행 시점**: 분실 신고 등록 시 → 게시 중인 습득물 전체와 비교 / 습득물 등록·수정 시 → 열린 분실 신고 전체와 비교

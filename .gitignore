@@ -27,3 +27,12 @@ Thumbs.db
 
 # 로컬 업로드 이미지 (Docker 개발용)
 server/uploads/
+
+# 테스트 결과물
+server/coverage/
+e2e/test-results/
+e2e/playwright-report/
+e2e/results.json
+
+# 발표 · 전시 자료 (저장소에 올리지 않음)
+Claude outputs/

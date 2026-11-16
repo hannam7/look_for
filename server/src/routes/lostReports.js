@@ -10,10 +10,8 @@ const CATS = ['지갑·카드', '전자기기', '가방·파우치', '열쇠', '
 
 router.use(requireAuth);
 
-const normalizeTags = (tags) =>
-  Array.isArray(tags)
-    ? [...new Set(tags.map((t) => String(t).trim()).filter(Boolean).map((t) => (t.startsWith('#') ? t : '#' + t)))].slice(0, 10)
-    : [];
+const { normalizeTags } = require('../utils/tags');
+const { isNotFuture } = require('../utils/date');
 
 // 매칭된 습득물 조회 SQL
 const MATCHED_ITEMS_SQL = `
@@ -29,7 +27,8 @@ const MATCHED_ITEMS_SQL = `
 router.post('/',
   body('title').trim().isLength({ min: 2, max: 200 }).withMessage('제목은 2~200자로 입력하세요.'),
   body('category').isIn(CATS).withMessage('카테고리를 선택하세요.'),
-  body('lost_date').isISO8601().withMessage('분실 날짜가 올바르지 않습니다.'),
+  body('lost_date').isISO8601().withMessage('분실 날짜가 올바르지 않습니다.')
+    .custom(isNotFuture).withMessage('분실 날짜는 오늘 이후일 수 없습니다.'),
   body('location_name').trim().isLength({ min: 2, max: 200 }).withMessage('분실 장소를 입력하세요.'),
   body('lat').optional({ nullable: true }).isFloat({ min: -90, max: 90 }),
   body('lng').optional({ nullable: true }).isFloat({ min: -180, max: 180 }),
