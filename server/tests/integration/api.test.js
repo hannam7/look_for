@@ -198,11 +198,42 @@ describe('포인트 · 통계', () => {
     const res = await request(app).get('/api/points').set(bearer(A.token));
     expect(res.body.history.length).toBeGreaterThanOrEqual(3);
   });
-  test('포인트 부족 시 400, 충분하면 차감', async () => {
-    expect((await request(app).post('/api/points/use').set(bearer(B.token)).send({ name: '커피 쿠폰 교환' })).status).toBe(400);
-    const res = await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '지역 알림 확장' });
+  test('준비 중인 항목은 차감 없이 400', async () => {
+    const res = await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '커피 쿠폰 교환' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/준비 중/);
+    expect((await request(app).get('/api/auth/me').set(bearer(A.token))).body.points).toBe(400); // 100+200+100
+  });
+  test('게시물 상단 노출: 내 게시물만, 7일간 목록 맨 위', async () => {
+    const noItem = await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '게시물 상단 노출' });
+    expect(noItem.status).toBe(400);
+    const { body: other } = await request(app).post('/api/items').set(bearer(B.token))
+      .send({ title: '남의 게시물', category: '기타', found_date: today, location_name: '다른역' });
+    const notMine = await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '게시물 상단 노출', item_id: other.id });
+    expect(notMine.status).toBe(400);
+    const { body: older } = await request(app).post('/api/items').set(bearer(A.token))
+      .send({ title: '상단 노출할 게시물', category: '기타', found_date: today, location_name: '노출역' }); // +100P → 500
+    await request(app).post('/api/items').set(bearer(B.token))
+      .send({ title: '나중에 올린 게시물', category: '기타', found_date: today, location_name: '다른역' });
+    const res = await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '게시물 상단 노출', item_id: older.id });
     expect(res.status).toBe(200);
-    expect(res.body.points).toBe(200); // 100+200+100-200
+    expect(res.body.points).toBe(200);
+    const days = (new Date(res.body.item.boosted_until) - Date.now()) / 864e5;
+    expect(days).toBeGreaterThan(6.9);
+    const list = (await request(app).get('/api/items')).body.items;
+    expect(list[0].id).toBe(older.id); // 더 늦게 올린 게시물보다 위
+    expect(list[0].is_boosted).toBe(true);
+  });
+  test('신뢰 인증 뱃지: 부족하면 400, 구매 후 표시, 중복 구매 409', async () => {
+    expect((await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '신뢰 인증 뱃지' })).status).toBe(400); // 200P
+    await pool.query('UPDATE users SET points=600 WHERE phone=$1', [PHONE_A]);
+    const res = await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '신뢰 인증 뱃지' });
+    expect(res.status).toBe(200);
+    expect(res.body.points).toBe(100);
+    expect((await request(app).get('/api/auth/me').set(bearer(A.token))).body.has_badge).toBe(true);
+    const mine = (await request(app).get('/api/items')).body.items.find((i) => i.title === '상단 노출할 게시물');
+    expect(mine.finder_badge).toBe(true);
+    expect((await request(app).post('/api/points/use').set(bearer(A.token)).send({ name: '신뢰 인증 뱃지' })).status).toBe(409);
   });
   test('통계', async () => {
     const res = await request(app).get('/api/stats');

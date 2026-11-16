@@ -192,23 +192,35 @@ test.describe.serial('잃어버리지마 전체 흐름', () => {
     await expect(page.locator('main').getByText(`신고 대상 게시물 ${RUN}`)).toHaveCount(0);
   });
 
-  test('S14 습득물 2건 등록으로 모은 200P를 사용하면 잔액과 내역이 바뀐다', async ({ browser, request }) => {
+  test('S14 모은 포인트로 게시물 상단 노출 · 신뢰 인증 뱃지를 사용한다', async ({ browser, request }) => {
     const phone = newPhone();
     const token = await apiLogin(request, phone);
-    for (const n of [1, 2])
+    for (const n of [1, 2, 3])
       await apiPost(request, token, '/api/items', { title: `포인트용 물건 ${n} ${RUN}`, category: '기타', found_date: today(), location_name: '포인트역' });
+    // 다른 사람이 더 나중에 올린 게시물 (상단 노출이 없으면 이게 맨 위)
+    await apiPost(request, await apiLogin(request, newPhone()), '/api/items', { title: `나중 게시물 ${RUN}`, category: '기타', found_date: today(), location_name: '다른역' });
     const { page } = await newUser(browser);
     await login(page, phone, '포인트테스터');
-    await expect(page.locator('nav').getByText('200', { exact: true })).toBeVisible();
+    await expect(page.locator('nav').getByText('300', { exact: true })).toBeVisible();
     await page.locator('nav').getByText('P', { exact: true }).click();
     const m = modal(page);
-    await m.getByText('지역 알림 확장', { exact: true }).click();
-    await expect(page.getByText('지역 알림 확장 사용 완료!')).toBeVisible();
-    await expect(m.getByText('사용: 지역 알림 확장')).toBeVisible();
-    await expect(page.locator('nav').getByText('0', { exact: true })).toBeVisible();
-    // 잔액이 부족하면 사용 불가
+    // 준비 중 기능은 차감 없음
     await m.getByText('커피 쿠폰 교환', { exact: true }).click();
+    await expect(page.getByText(/준비 중인 기능/)).toBeVisible();
+    // 상단 노출: 내 게시물 선택 → 300P 차감 → 목록 맨 위 + 📌 표시
+    await m.getByText('게시물 상단 노출', { exact: true }).click();
+    await m.getByRole('button', { name: new RegExp(`포인트용 물건 1 ${RUN}`) }).click();
+    await expect(page.getByText('게시물 상단 노출 사용 완료!')).toBeVisible();
+    await expect(m.getByText('사용: 게시물 상단 노출')).toBeVisible();
+    await expect(page.locator('nav').getByText('0', { exact: true })).toBeVisible();
+    // 잔액이 부족하면 뱃지 구매 불가
+    await m.getByText('신뢰 인증 뱃지', { exact: true }).click();
     await expect(page.getByText(/포인트 부족/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    const first = page.locator('main').getByText(/포인트용 물건 1|나중 게시물/).first();
+    await expect(first).toHaveText(new RegExp(`포인트용 물건 1 ${RUN}`));
+    await expect(page.locator('main').getByText('📌 추천').first()).toBeVisible();
   });
 
   test('S15 로그인 토큰이 만료되면 자동으로 로그아웃된다', async ({ browser }) => {

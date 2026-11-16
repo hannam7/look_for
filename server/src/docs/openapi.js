@@ -201,7 +201,7 @@ module.exports = {
 
     '/api/points': { get: op('Points', '내 포인트 · 온도 · 내역', { security: auth }) },
     '/api/points/shop': { get: op('Points', '포인트 사용처 목록') },
-    '/api/points/use': { post: op('Points', '포인트 사용', { security: auth, body: { type: 'object', properties: { name: { type: 'string', example: '지역 알림 확장' } } } }) },
+    '/api/points/use': { post: op('Points', '포인트 사용 (상단 노출 300P: 7일간 목록 맨 위 · 신뢰 인증 뱃지 500P)', { security: auth, body: { type: 'object', required: ['name'], properties: { name: { type: 'string', enum: ['게시물 상단 노출', '신뢰 인증 뱃지'], example: '게시물 상단 노출' }, item_id: { type: 'string', format: 'uuid', description: '상단 노출할 내 게시물 (상단 노출일 때 필수)' } } } }) },
 
     '/api/upload/images': { post: {
       tags: ['Upload'], summary: '이미지 업로드 (최대 5장, 5MB)', security: auth,

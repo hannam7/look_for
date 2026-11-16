@@ -1,23 +1,54 @@
 import { useEffect, useState } from 'react'
-import { fetchPoints, usePoints as spendPoints } from '../lib/api'
+import { fetchPoints, fetchMyItems, usePoints as spendPoints } from '../lib/api'
 
-export default function PointModal({ onClose, userPoints, onUpdated, showToast }) {
+const SHOP = [
+  { icon: '📌', name: '게시물 상단 노출', cost: 300, desc: '내 게시물 7일간 맨 위에' },
+  { icon: '✅', name: '신뢰 인증 뱃지', cost: 500, desc: '닉네임 옆 인증 표시' },
+  { icon: '📡', name: '지역 알림 확장', cost: 200, soon: true },
+  { icon: '☕', name: '커피 쿠폰 교환', cost: 1000, soon: true },
+]
+
+export default function PointModal({ onClose, userPoints, hasBadge, onUpdated, showToast }) {
   const [history, setHistory] = useState([])
+  const [myItems, setMyItems] = useState(null) // 상단 노출할 게시물 선택 중이면 배열
 
   const loadHistory = () => fetchPoints().then(d => setHistory(d.history)).catch(() => {})
   useEffect(() => { loadHistory() }, [])
 
-  const handleUse = async (item, cost) => {
+  const spend = async (name, cost, itemId) => {
     if (userPoints < cost) return showToast(`포인트 부족 (${cost}P 필요)`, 'warn')
-    if (!confirm(`"${item}" 기능을 ${cost}P로 이용하시겠어요?`)) return
     try {
-      await spendPoints(item)
-      showToast(`${item} 사용 완료!`)
+      await spendPoints(name, itemId)
+      showToast(`${name} 사용 완료!`)
+      setMyItems(null)
       onUpdated()
       loadHistory()
     } catch (e) {
       showToast(e.message, 'warn')
     }
+  }
+
+  const handleUse = async ({ name, cost, soon }) => {
+    if (soon) return showToast(`${name}은(는) 준비 중인 기능이에요.`, 'warn')
+    if (userPoints < cost) return showToast(`포인트 부족 (${cost}P 필요)`, 'warn')
+    if (name === '신뢰 인증 뱃지') {
+      if (hasBadge) return showToast('이미 신뢰 인증 뱃지를 보유하고 있어요.', 'warn')
+      if (!confirm(`"${name}"을 ${cost}P로 구매하시겠어요?`)) return
+      return spend(name, cost)
+    }
+    // 게시물 상단 노출: 보관 중인 내 게시물 선택
+    try {
+      const items = (await fetchMyItems()).filter(i => i.status === 'active')
+      if (!items.length) return showToast('상단에 노출할 보관 중 게시물이 없어요.', 'warn')
+      setMyItems(items)
+    } catch (e) {
+      showToast(e.message, 'warn')
+    }
+  }
+
+  const boost = (item) => {
+    if (!confirm(`"${item.title}"을 300P로 7일간 상단에 노출할까요?`)) return
+    spend('게시물 상단 노출', 300, item.id)
   }
 
   return (
@@ -51,14 +82,40 @@ export default function PointModal({ onClose, userPoints, onUpdated, showToast }
 
           {/* 사용처 */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            {[['📌','게시물 상단 노출',300],['✅','신뢰 인증 뱃지',500],['📡','지역 알림 확장',200],['☕','커피 쿠폰 교환',1000]].map(([icon,name,cost]) => (
-              <div key={name} onClick={() => handleUse(name, cost)} style={{ padding: '14px 12px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface2)', cursor: 'pointer', textAlign: 'center', transition: 'all 0.2s' }}>
-                <div style={{ fontSize: 24, marginBottom: 6 }}>{icon}</div>
-                <div style={{ fontSize: 12, fontWeight: 700 }}>{name}</div>
-                <div style={{ fontSize: 11, color: 'var(--gold)', marginTop: 3, fontFamily: 'Space Mono, monospace' }}>{cost.toLocaleString()}P</div>
-              </div>
-            ))}
+            {SHOP.map(it => {
+              const owned = it.name === '신뢰 인증 뱃지' && hasBadge
+              return (
+                <div key={it.name} onClick={() => handleUse(it)} style={{ padding: '14px 12px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface2)', cursor: it.soon ? 'default' : 'pointer', textAlign: 'center', transition: 'all 0.2s', opacity: it.soon ? 0.45 : 1 }}>
+                  <div style={{ fontSize: 24, marginBottom: 6 }}>{it.icon}</div>
+                  <div style={{ fontSize: 12, fontWeight: 700 }}>{it.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--gold)', marginTop: 3, fontFamily: 'Space Mono, monospace' }}>
+                    {it.soon ? '준비 중' : owned ? '보유 중' : `${it.cost.toLocaleString()}P`}
+                  </div>
+                  {it.desc && !it.soon && <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 3 }}>{it.desc}</div>}
+                </div>
+              )
+            })}
           </div>
+
+          {/* 상단 노출할 게시물 선택 */}
+          {myItems && (
+            <div style={{ border: '1px solid rgba(245,200,66,0.35)', borderRadius: 12, padding: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                <div style={{ fontSize: 12, fontWeight: 700 }}>📌 상단에 노출할 게시물 선택</div>
+                <button onClick={() => setMyItems(null)} style={{ border: 'none', background: 'transparent', color: 'var(--muted)', cursor: 'pointer', fontSize: 12 }}>취소</button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {myItems.map(i => (
+                  <button key={i.id} onClick={() => boost(i)} style={{ textAlign: 'left', padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface2)', color: 'var(--text)', cursor: 'pointer', fontSize: 12, fontFamily: 'Noto Sans KR, sans-serif' }}>
+                    {i.title}
+                    {i.boosted_until && new Date(i.boosted_until) > new Date() && (
+                      <span style={{ color: 'var(--gold)', marginLeft: 6 }}>· {new Date(i.boosted_until).toLocaleDateString('ko-KR')}까지 노출 중 (연장)</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* 적립 · 사용 내역 */}
           <div>

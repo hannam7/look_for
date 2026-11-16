@@ -110,7 +110,7 @@ export default function Navbar({
               + 등록하기
             </button>
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {user.nickname || user.phone?.slice(-4)}
+              {user.nickname || user.phone?.slice(-4)}{user.has_badge && <span title="신뢰 인증"> ✅</span>}
             </span>
             <button onClick={() => onLogout()} style={{
               padding: '6px 12px', borderRadius: 8,

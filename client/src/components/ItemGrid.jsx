@@ -23,12 +23,13 @@ function ItemCard({ item, onDetail, onChat, onBookmark }) {
 
   return (
     <div onClick={() => onDetail(item)} style={{
-      background: 'var(--surface)', border: '1px solid var(--border)',
+      background: 'var(--surface)', border: `1px solid ${item.is_boosted ? 'rgba(245,200,66,0.6)' : 'var(--border)'}`,
+      boxShadow: item.is_boosted ? '0 0 0 1px rgba(245,200,66,0.25)' : 'none',
       borderRadius: 14, overflow: 'hidden', cursor: 'pointer', position: 'relative',
       transition: 'all 0.25s', animation: 'fadeIn 0.4s ease both',
     }}
       onMouseEnter={e => { e.currentTarget.style.borderColor = 'rgba(124,108,252,0.4)'; e.currentTarget.style.transform = 'translateY(-3px)' }}
-      onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.transform = 'translateY(0)' }}
+      onMouseLeave={e => { e.currentTarget.style.borderColor = item.is_boosted ? 'rgba(245,200,66,0.6)' : 'var(--border)'; e.currentTarget.style.transform = 'translateY(0)' }}
     >
       {/* 신뢰 온도 */}
       <div style={{
@@ -38,7 +39,16 @@ function ItemCard({ item, onDetail, onChat, onBookmark }) {
         background: trust.bg, border: `1px solid ${trust.border}`, color: trust.color,
       }}>
         {trust.emoji} {(item.trust_temp || 36.5).toFixed(1)}°
+        {item.finder_badge && <span title="신뢰 인증 습득자">✅</span>}
       </div>
+
+      {item.is_boosted && (
+        <div style={{
+          position: 'absolute', top: isNew ? 32 : 8, right: 8, zIndex: 2,
+          padding: '2px 7px', borderRadius: 5, background: 'var(--gold)',
+          color: '#1a1a1a', fontSize: 10, fontWeight: 800,
+        }}>📌 추천</div>
+      )}
 
       {isNew && (
         <div style={{

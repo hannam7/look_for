@@ -5,7 +5,7 @@ const { requireAuth, signToken } = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const router = express.Router();
 
-const USER_FIELDS = 'id, phone, nickname, is_verified, is_admin, lat, lng, points, trust_temp';
+const USER_FIELDS = 'id, phone, nickname, is_verified, is_admin, lat, lng, points, trust_temp, has_badge';
 
 // Twilio Verify 클라이언트
 let verifyClient = null;

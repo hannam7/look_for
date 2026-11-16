@@ -84,7 +84,7 @@ export const readNotification = (id) => put(`/api/notifications/${id}/read`);
 
 // 포인트 · 통계
 export const fetchPoints = () => req('/api/points');
-export const usePoints = (name) => post('/api/points/use', { name });
+export const usePoints = (name, item_id) => post('/api/points/use', item_id ? { name, item_id } : { name });
 export const fetchStats = () => req('/api/stats');
 
 // 이미지 업로드

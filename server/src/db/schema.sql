@@ -148,3 +148,7 @@ CREATE INDEX IF NOT EXISTS idx_point_history_user   ON point_history(user_id, cr
 CREATE INDEX IF NOT EXISTS idx_lost_reports_status  ON lost_reports(status, category);
 CREATE INDEX IF NOT EXISTS idx_matches_report       ON matches(lost_report_id, score DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_reports_item_reporter ON reports(item_id, reporter_id);
+
+-- 포인트 사용 기능 (11월 추가)
+ALTER TABLE items ADD COLUMN IF NOT EXISTS boosted_until TIMESTAMPTZ;   -- 상단 노출 종료 시각
+ALTER TABLE users ADD COLUMN IF NOT EXISTS has_badge BOOLEAN NOT NULL DEFAULT false; -- 신뢰 인증 뱃지

@@ -111,7 +111,7 @@ export default function DetailModal({ item: initial, onClose, onChat, onEdit, on
               ['습득 장소', item.location_name],
               ['카테고리', item.category],
               ['보관 장소', item.storage_place || '미기재'],
-              ['습득자', `${item.finder_nickname || '익명'} · ${Number(item.trust_temp ?? 36.5).toFixed(1)}°`],
+              ['습득자', `${item.finder_nickname || '익명'}${item.finder_badge ? ' ✅ 신뢰 인증' : ''} · ${Number(item.trust_temp ?? 36.5).toFixed(1)}°`],
               ['상태', item.status === 'resolved' ? '✅ 반환 완료' : '📦 보관 중'],
             ].map(([label, value]) => (
               <div key={label} style={{ padding: 10, background: 'var(--surface2)', borderRadius: 9, border: '1px solid var(--border)' }}>

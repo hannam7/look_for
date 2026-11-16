@@ -74,12 +74,14 @@ router.get('/', optionalAuth, async (req, res) => {
   const nearMode = sort === 'near' && !isNaN(lat) && !isNaN(lng);
 
   let distanceSelect = 'NULL::float AS distance_km';
-  let orderBy = 'i.created_at DESC';
+  // 상단 노출(포인트 사용) 중인 게시물을 항상 먼저
+  const boostFirst = '(i.boosted_until IS NOT NULL AND i.boosted_until > NOW()) DESC';
+  let orderBy = `${boostFirst}, i.created_at DESC`;
   if (nearMode) {
     params.push(lat, lng);
     const d = distanceSql(params.length - 1, params.length);
     distanceSelect = `CASE WHEN i.lat IS NULL THEN NULL ELSE ROUND(${d}::numeric, 1)::float END AS distance_km`;
-    orderBy = `(i.lat IS NULL), ${d} ASC, i.created_at DESC`;
+    orderBy = `${boostFirst}, (i.lat IS NULL), ${d} ASC, i.created_at DESC`;
   }
 
   params.push(req.userId || null);
@@ -88,7 +90,8 @@ router.get('/', optionalAuth, async (req, res) => {
 
   const [{ rows }, { rows: cnt }] = await Promise.all([
     query(
-      `SELECT i.*, u.nickname AS finder_nickname, u.trust_temp::float AS trust_temp,
+      `SELECT i.*, u.nickname AS finder_nickname, u.trust_temp::float AS trust_temp, u.has_badge AS finder_badge,
+              (i.boosted_until IS NOT NULL AND i.boosted_until > NOW()) AS is_boosted,
               ${distanceSelect},
               EXISTS(SELECT 1 FROM bookmarks b WHERE b.item_id=i.id AND b.user_id=$${userIdx}) AS is_bookmarked
          FROM items i JOIN users u ON u.id=i.user_id
@@ -106,6 +109,7 @@ router.get('/', optionalAuth, async (req, res) => {
 router.get('/:id', optionalAuth, async (req, res) => {
   const { rows } = await query(
     `SELECT i.*, u.nickname AS finder_nickname, u.id AS finder_id, u.trust_temp::float AS trust_temp,
+            u.has_badge AS finder_badge, (i.boosted_until IS NOT NULL AND i.boosted_until > NOW()) AS is_boosted,
             EXISTS(SELECT 1 FROM bookmarks b WHERE b.item_id=i.id AND b.user_id=$2) AS is_bookmarked
        FROM items i JOIN users u ON u.id=i.user_id
       WHERE i.id=$1 AND i.status NOT IN ('deleted','hidden')`,

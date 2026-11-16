@@ -271,7 +271,8 @@ export default function App() {
         <PointModal
           onClose={() => setModal(null)}
           userPoints={points}
-          onUpdated={refreshMe}
+          hasBadge={!!user?.has_badge}
+          onUpdated={() => { refreshMe(); reloadItems() }}
           showToast={showToast}
         />
       )}
