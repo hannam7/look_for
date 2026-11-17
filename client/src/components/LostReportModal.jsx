@@ -4,6 +4,14 @@ import MatchList from './MatchList'
 
 const CATS = ['지갑·카드', '전자기기', '가방·파우치', '열쇠', '의류·액세서리', '기타']
 
+// Enter를 누르지 않고 입력창에 남아 있는 해시태그도 함께 저장
+const withPendingTag = (tags, input) => {
+  const t = input.trim().replace(/,/g, '')
+  if (!t) return tags
+  const f = t.startsWith('#') ? t : '#' + t
+  return tags.includes(f) || tags.length >= 10 ? tags : [...tags, f]
+}
+
 export default function LostReportModal({ onClose, showToast, onDetail, onOpenMyPage }) {
   const [form, setForm] = useState({
     title: '', description: '', category: '',
@@ -45,7 +53,7 @@ export default function LostReportModal({ onClose, showToast, onDetail, onOpenMy
       return showToast('제목·카테고리·분실 장소를 입력하세요.', 'warn')
     setLoading(true)
     try {
-      const res = await createLostReport(form)
+      const res = await createLostReport({ ...form, hashtags: withPendingTag(form.hashtags, tagInput) })
       setResult(res)
       showToast(res.matches.length ? `🔎 비슷한 습득물 ${res.matches.length}건을 찾았어요!` : '🙋 분실 신고 완료! 비슷한 물건이 등록되면 알려드릴게요.')
     } catch (e) {

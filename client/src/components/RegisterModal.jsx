@@ -4,6 +4,14 @@ import { createItem, updateItem, uploadImages, getCurrentPosition } from '../lib
 const CATS = ['지갑·카드', '전자기기', '가방·파우치', '열쇠', '의류·액세서리', '기타']
 const toDateInput = (d) => (d ? new Date(d).toLocaleDateString('sv-SE') : new Date().toLocaleDateString('sv-SE'))
 
+// Enter를 누르지 않고 입력창에 남아 있는 해시태그도 함께 저장
+const withPendingTag = (tags, input) => {
+  const t = input.trim().replace(/,/g, '')
+  if (!t) return tags
+  const f = t.startsWith('#') ? t : '#' + t
+  return tags.includes(f) || tags.length >= 10 ? tags : [...tags, f]
+}
+
 export default function RegisterModal({ onClose, user, editItem, showToast, onSuccess, onNeedAuth }) {
   const isEdit = !!editItem
   const [form, setForm] = useState({
@@ -72,7 +80,7 @@ export default function RegisterModal({ onClose, user, editItem, showToast, onSu
       const uploaded = newFiles.length ? await uploadImages(newFiles) : []
       let u = 0
       const imageUrls = images.map(i => (i.file ? uploaded[u++] : i.url)).filter(Boolean)
-      const payload = { ...form, images: imageUrls }
+      const payload = { ...form, hashtags: withPendingTag(form.hashtags, tagInput), images: imageUrls }
 
       if (isEdit) {
         const item = await updateItem(editItem.id, payload)

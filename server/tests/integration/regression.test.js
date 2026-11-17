@@ -115,3 +115,22 @@ describe('매칭 개선 (버그 #1) — 조사가 붙은 분실 신고도 매칭
     expect(hit.score_detail.keyword).toBe(20);
   });
 });
+
+describe('매칭 개선 (11월) — 분실 날짜를 늦게 적어도 매칭', () => {
+  test('습득일이 분실일보다 5일 앞서도 내용이 같으면 매칭 (날짜 점수 0)', async () => {
+    await request(app).post('/api/items').set(bearer(A))
+      .send({ title: '신한 체크카드', category: '지갑·카드', found_date: day(-5), location_name: '이공관 로비' });
+    const r = await request(app).post('/api/lost-reports').set(bearer(C))
+      .send({ title: '신한 체크카드 잃어버렸어요', category: '지갑·카드', lost_date: day(0), location_name: '이공관' });
+    const hit = r.body.matches.find((m) => m.title === '신한 체크카드');
+    expect(hit).toBeDefined();
+    expect(hit.score_detail.date).toBe(0);
+  });
+  test('8일 이상 앞선 습득물은 후보에서 제외', async () => {
+    await request(app).post('/api/items').set(bearer(A))
+      .send({ title: '국민 체크카드', category: '지갑·카드', found_date: day(-9), location_name: '이공관 로비' });
+    const r = await request(app).post('/api/lost-reports').set(bearer(C))
+      .send({ title: '국민 체크카드 분실', category: '지갑·카드', lost_date: day(0), location_name: '이공관' });
+    expect(r.body.matches.find((m) => m.title === '국민 체크카드')).toBeUndefined();
+  });
+});

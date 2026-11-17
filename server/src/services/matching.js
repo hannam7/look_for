@@ -25,6 +25,8 @@ const WEIGHTS = { category: 30, hashtag: 20, keyword: 20, date: 15, location: 15
 const MATCH_THRESHOLD = 50;
 const MIN_CONTENT_SCORE = 8;
 const DATE_WINDOW_DAYS = 14;
+// 분실 날짜를 정확히 모르고 '오늘'로 적는 경우가 많아, 습득일이 분실일보다 최대 7일 앞서도 후보로 봄 (날짜 점수는 0)
+const DATE_TOLERANCE_DAYS = 7;
 const DISTANCE_WINDOW_KM = 5;
 
 const COLOR_PENALTY = -50;
@@ -127,7 +129,7 @@ const scoreMatch = (lost, item) => {
   const itemTokens = tokenize(`${item.title} ${item.description || ''} ${(item.hashtags || []).join(' ')}`);
   detail.keyword = Math.round(overlap(lostTokens, itemTokens) * WEIGHTS.keyword);
 
-  // 4) 날짜 — 습득일은 분실일 이후(하루 오차 허용)여야 함
+  // 4) 날짜 — 습득일이 분실일 이후일수록 점수 (하루 오차 허용). 그보다 앞서면 0점이지만 후보에서는 빼지 않음
   const dayMs = 24 * 60 * 60 * 1000;
   const diffDays = (new Date(item.found_date) - new Date(lost.lost_date)) / dayMs;
   if (diffDays >= -1 && diffDays <= DATE_WINDOW_DAYS) {
@@ -174,7 +176,7 @@ const matchLostReport = async (lost) => {
   const { rows: items } = await query(
     `SELECT * FROM items
       WHERE status='active' AND category=$1 AND user_id<>$2
-        AND found_date >= ($3::date - INTERVAL '1 day')`,
+        AND found_date >= ($3::date - INTERVAL '${DATE_TOLERANCE_DAYS} days')`,
     [lost.category, lost.user_id, lost.lost_date]
   );
   const results = [];
@@ -204,7 +206,7 @@ const matchNewItem = async (item) => {
   const { rows: reports } = await query(
     `SELECT * FROM lost_reports
       WHERE status='open' AND category=$1 AND user_id<>$2
-        AND lost_date <= ($3::date + INTERVAL '1 day')`,
+        AND lost_date <= ($3::date + INTERVAL '${DATE_TOLERANCE_DAYS} days')`,
     [item.category, item.user_id, item.found_date]
   );
   let count = 0;
