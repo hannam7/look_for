@@ -144,6 +144,8 @@ test.describe.serial('잃어버리지마 전체 흐름', () => {
     // CI처럼 느린 환경에서 채팅 목록이 늦게 뜨면 채팅 버튼으로 다시 열기
     const room = finder.page.getByText('분실자', { exact: true }).first();
     if (!(await room.waitFor({ timeout: 5000 }).then(() => true).catch(() => false))) {
+      // 같은 문구의 토스트를 눌렀을 수 있음 → 알림 패널을 닫고 채팅 버튼으로 열기
+      await finder.page.mouse.click(5, 450);
       await finder.page.locator('nav').getByRole('button', { name: /💬/ }).click();
     }
     await room.click();
